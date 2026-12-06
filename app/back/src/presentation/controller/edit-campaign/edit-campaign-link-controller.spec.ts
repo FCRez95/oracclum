@@ -1,12 +1,13 @@
 /* eslint-disable no-undef */
-import { ok } from '../../helpers/http-helper'
+import { NotFoundError } from '../../errors'
+import { notFound, ok } from '../../helpers/http-helper'
 import { EditCampaignLinkController } from './edit-campaign-link-controller'
-import { HttpRequest, EditCampaign, CampaignModel } from './edit-campaign-controller-protocols'
+import { HttpRequest, EditCampaignLink, CampaignModel } from './edit-campaign-controller-protocols'
 
 
 
-const makeEditCampaignLink = (): EditCampaign => {
-    class editCampaignStub implements EditCampaign {
+const makeEditCampaignLink = (): EditCampaignLink => {
+    class editCampaignStub implements EditCampaignLink {
         async edit(id_campaign: number, link: string, user_id: number): Promise<CampaignModel | null> {
             return new Promise(resolve => resolve(makeFakeCampaign()))
         }
@@ -33,13 +34,14 @@ const makeFakeRequest = (): HttpRequest => ({
     body: {
         idCampaign: 1,
         link: "new_link",
-        id_user: 1,
+        idUser: 1,
+        id_user: 99,
     }
 })
 
 interface SutTypes {
     sut: EditCampaignLinkController,
-    editCampaignStub: EditCampaign,
+    editCampaignStub: EditCampaignLink,
 }
 
 const makeSut = (): SutTypes => {
@@ -51,8 +53,8 @@ const makeSut = (): SutTypes => {
     }
 }
 
-describe('Edit Campaign Controller', () => {
-    test('Should call EditCampaign with correct values', async () => {
+describe('Edit Campaign Link Controller', () => {
+    test('Should pass the authenticated user to EditCampaignLink', async () => {
         const { sut, editCampaignStub } = makeSut()
         const authSpy = jest.spyOn(editCampaignStub, 'edit')
         await sut.handle(makeFakeRequest())
@@ -68,6 +70,12 @@ describe('Edit Campaign Controller', () => {
         const { sut } = makeSut()
         const httpResponse = await sut.handle(makeFakeRequest())
         expect(httpResponse).toEqual(ok(makeFakeCampaign()))
+    })
+    test('Should return 404 when the campaign is unavailable to the caller', async () => {
+        const { sut, editCampaignStub } = makeSut()
+        jest.spyOn(editCampaignStub, 'edit').mockResolvedValueOnce(null)
+        const httpResponse = await sut.handle(makeFakeRequest())
+        expect(httpResponse).toEqual(notFound(new NotFoundError('Campaign')))
     })
     test('Should return 500 if EditCampaign throws', async () => {
         const { sut, editCampaignStub } = makeSut()

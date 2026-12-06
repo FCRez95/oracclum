@@ -2,7 +2,6 @@ import { EditCampaignRepository } from "../../protocols/db/campaign/edit-campaig
 import { CampaignModel } from "../add-campaign/db-add-campaign-protocols"
 import { DbEditCampaign } from './db-edit-campaign'
 import { LoadCampaignRepository } from "../../protocols/db/campaign/load-campaign";
-import { UnauthorizedError } from "../../../presentation/errors";
 import { EditCampaignData } from "../../../domain/usecases/campaign/edit-campaign";
 
 const makeFakeCampaign = () => ({
@@ -30,8 +29,8 @@ const makeFakeData = (): EditCampaignData => ({
 
 const makeEditCampaignRepository = (): EditCampaignRepository => {
     class EditCampaignRepositoryStub implements EditCampaignRepository {
-        async editCampaign(id_campaign: number, data: EditCampaignData): Promise<void | null> {
-
+        async editCampaign(): Promise<boolean> {
+            return true
         }
     }
     return new EditCampaignRepositoryStub()
@@ -87,12 +86,20 @@ describe('DbEditCampaign', () => {
             const editCampaignRepositoryStubSpy = jest.spyOn(editCampaignRepositoryStub, 'editCampaign')
             await sut.edit(2, makeFakeData(), 1)
             expect(loadCampaignsSpy).toHaveBeenCalledWith(2)
-            expect(editCampaignRepositoryStubSpy).toBeCalledWith(2, makeFakeData())
+            expect(editCampaignRepositoryStubSpy).toHaveBeenCalledWith(2, 1, makeFakeData())
         })
 
-        test('Should return error if user_id different', async () => {
-            const { sut } = makeSut()
-            await expect(sut.edit(2, makeFakeData(), 4)).rejects.toThrow(UnauthorizedError)
+        test('Should leave campaigns owned by another account untouched', async () => {
+            const { sut, editCampaignRepositoryStub } = makeSut()
+            const editSpy = jest.spyOn(editCampaignRepositoryStub, 'editCampaign')
+            await expect(sut.edit(2, makeFakeData(), 4)).resolves.toBeNull()
+            expect(editSpy).not.toHaveBeenCalled()
+        })
+
+        test('Should return null when the owner-scoped update matches no campaign', async () => {
+            const { sut, editCampaignRepositoryStub } = makeSut()
+            jest.spyOn(editCampaignRepositoryStub, 'editCampaign').mockResolvedValueOnce(false)
+            await expect(sut.edit(2, makeFakeData(), 1)).resolves.toBeNull()
         })
     })
 })

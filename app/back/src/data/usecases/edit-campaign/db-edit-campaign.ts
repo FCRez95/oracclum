@@ -1,6 +1,4 @@
 import { EditCampaign, EditCampaignData } from "../../../domain/usecases/campaign/edit-campaign";
-import { UnauthorizedError } from "../../../presentation/errors";
-import { serverError } from "../../../presentation/helpers/http-helper";
 import { EditCampaignRepository } from "../../protocols/db/campaign/edit-campaign-repository";
 import { LoadCampaignRepository } from "../../protocols/db/campaign/load-campaign";
 import { CampaignModel } from "../add-campaign/db-add-campaign-protocols";
@@ -14,19 +12,12 @@ export class DbEditCampaign implements EditCampaign {
         this.editCampaignRepository = editCampaignRepository
     }
 
-    async edit(id_campaign: number, data: EditCampaignData, user_id: number): Promise<CampaignModel> {
-        try {
-            const campaign = await this.loadCampaignByIdRepository.loadCampaign(id_campaign)
-            if (!campaign) throw serverError
-            if (campaign.id_user !== user_id) throw new UnauthorizedError()
+    async edit(idCampaign: number, data: EditCampaignData, idUser: number): Promise<CampaignModel | null> {
+        const campaign = await this.loadCampaignByIdRepository.loadCampaign(idCampaign)
+        if (!campaign || campaign.id_user !== idUser) return null
 
-            await this.editCampaignRepository.editCampaign(campaign.id, data)
-
-            return { ...campaign, ...data }
-        }
-        catch (e) {
-            throw e
-        }
+        const updated = await this.editCampaignRepository.editCampaign(campaign.id, idUser, data)
+        return updated ? { ...campaign, ...data } : null
     }
 
 }

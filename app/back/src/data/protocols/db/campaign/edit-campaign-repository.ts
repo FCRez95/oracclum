@@ -1,8 +1,8 @@
 import { EditCampaignData } from "../../../../domain/usecases/campaign/edit-campaign"
 
 export interface EditCampaignRepository {
-    editCampaign(id_campaign: number, data: EditCampaignData): Promise<void | null>
+    editCampaign(idCampaign: number, ownerId: number, data: EditCampaignData): Promise<boolean>
 }
 export interface EditCampaignLinkRepository {
-    editCampaignLink(id_campaign: number, new_link: string): Promise<void | null>
+    editCampaignLink(idCampaign: number, ownerId: number, link: string): Promise<boolean>
 }
