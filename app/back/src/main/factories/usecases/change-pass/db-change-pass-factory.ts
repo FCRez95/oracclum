@@ -6,7 +6,7 @@ import { ChangePass } from '../../../../domain/usecases/account/change-password'
 
 export const makeDbChangePass = (pool: Pool): ChangePass => {
   const salt = 12
-  const hasher = new BcryptAdapter(salt)
-  const changePassRepository = new AccountMySqlRepository(pool)
-  return new DbChangePass(hasher, changePassRepository)
+  const passwordHasher = new BcryptAdapter(salt)
+  const accountRepository = new AccountMySqlRepository(pool)
+  return new DbChangePass(passwordHasher, accountRepository)
 }

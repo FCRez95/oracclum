@@ -1,22 +1,18 @@
 import { cookies } from "next/headers";
-import { verifySession } from "@/lib/session";
+import { verifyActiveSession } from "@/lib/session";
 import { NextRequest, NextResponse } from "next/server";
 import { TaboolaURL } from "@/utils/apiRouter";
 import { upstreamErrorResponse } from "@/app/(DataAccessLayer)/(routeHandlers)/api/errorResponses";
 
 export async function POST(request: NextRequest) {
   const cookieStore = await cookies();
-  const session = cookieStore.get("session")?.value;
-
-  if (!session) {
-    console.error('[Taboola] Missing session');
-    return NextResponse.json({ message: "Missing session" }, { status: 401 });
+  const payload = await verifyActiveSession(cookieStore.get("session")?.value);
+  if (!payload) {
+    return NextResponse.json({ message: "Invalid session" }, { status: 401 });
   }
 
-  const payload = await verifySession(session);
-
-  if (!payload?.accessToken || !payload?.taboolaData) {
-    return NextResponse.json({ message: "Invalid session data" }, { status: 400 });
+  if (!payload.taboolaData) {
+    return NextResponse.json({ message: "Missing Taboola data" }, { status: 400 });
   }
 
   let taboolaData;

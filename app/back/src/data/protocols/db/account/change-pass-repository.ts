@@ -1,3 +1,3 @@
 export interface ChangePassRepository {
-    changePassword (id_user: number, hashedPassword: string): Promise<void>
+  changePassword (idUser: number, currentHash: string, newHash: string): Promise<boolean>
 }

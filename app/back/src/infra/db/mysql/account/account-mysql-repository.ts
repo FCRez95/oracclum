@@ -4,9 +4,9 @@ import { AccountModel } from '../../../../domain/models/account'
 import { EnrichedAccountModel } from '../../../../domain/models/enriched-account'
 import { insertOne, getOne, updateById, runQuery } from '../mysql-helper'
 import { mapCreatedAccount } from './account-mysql-repository-helper'
-import { Pool } from 'mysql2'
+import { Pool, ResultSetHeader } from 'mysql2'
 import { LoadAccountByEmailRepository } from '../../../../data/protocols/db/account/load-account-by-email-repository'
-import { UpdateAccessTokenRepository } from '../../../../data/protocols/db/account/update-access-token-repository'
+import { UpdateAccessTokenForPasswordRepository, UpdateAccessTokenRepository } from '../../../../data/protocols/db/account/update-access-token-repository'
 import { LoadAccountByTokenRepository } from '../../../../data/protocols/db/account/load-account-by-token-repository'
 import { ChangePassRepository } from '../../../../data/protocols/db/account/change-pass-repository'
 import { AddTaboolaInfoRepository } from '../../../../data/protocols/db/account/add-taboola-info-repository'
@@ -17,7 +17,7 @@ import { LoadAccountByIdRepository } from '../../../../data/protocols/db/account
 import { DeleteAccountRepository } from '../../../../data/protocols/db/account/delete-account-repository'
 
 export class AccountMySqlRepository implements AddAccountRepository, LoadAccountByEmailRepository,
-  UpdateAccessTokenRepository, LoadAccountByTokenRepository, ChangePassRepository, AddTaboolaInfoRepository,
+  UpdateAccessTokenRepository, UpdateAccessTokenForPasswordRepository, LoadAccountByTokenRepository, ChangePassRepository, AddTaboolaInfoRepository,
   UpdateByIdRepository, LoadAllAccountsRepository, LoadEnrichedAccountByIdRepository, LoadAccountByIdRepository,
   DeleteAccountRepository {
   public readonly connectionPool: Pool
@@ -31,8 +31,12 @@ export class AccountMySqlRepository implements AddAccountRepository, LoadAccount
     return mapCreatedAccount(accountData, result.insertId)
   }
 
-  async changePassword(id_user: number, hashedPassword: string): Promise<void> {
-    await updateById(this.connectionPool, 'Users', 'password', id_user, hashedPassword)
+  async changePassword (idUser: number, currentHash: string, newHash: string): Promise<boolean> {
+    const [result] = await this.connectionPool.promise().execute<ResultSetHeader>(
+      'UPDATE Users SET password = ?, access_token = NULL WHERE id = ? AND CAST(password AS BINARY) = CAST(? AS BINARY)',
+      [newHash, idUser, currentHash]
+    )
+    return result.affectedRows === 1
   }
 
   async loadByEmail (email: string): Promise<AccountModel> {
@@ -53,12 +57,18 @@ export class AccountMySqlRepository implements AddAccountRepository, LoadAccount
     await updateById(this.connectionPool, 'Users', 'access_token', id, accessToken)
   }
 
+  async updateAccessTokenIfPasswordMatches (id: number, accessToken: string, passwordHash: string): Promise<boolean> {
+    const [result] = await this.connectionPool.promise().execute<ResultSetHeader>(
+      'UPDATE Users SET access_token = ? WHERE id = ? AND CAST(password AS BINARY) = CAST(? AS BINARY)',
+      [accessToken, id, passwordHash]
+    )
+    return result.affectedRows === 1
+  }
+
   async loadByToken (token: string, role?: string): Promise<AccountModel> {
-    const result = await getOne(this.connectionPool, 'Users', 'access_token', token)
-    if (!role || role === result[0].user_type) {
-      return result[0]
-    }
-    return null
+    const [account] = await getOne(this.connectionPool, 'Users', 'access_token', token)
+    if (!account || (role && role !== account.user_type)) return null
+    return account
   }
 
   async addTaboolaInfo(id_user: number, encryptedInfo: string): Promise<void> {

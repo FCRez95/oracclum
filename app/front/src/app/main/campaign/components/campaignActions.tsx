@@ -3,6 +3,7 @@
 import { validator } from "@/utils/validator/validator";
 import { cookies } from "next/headers";
 import { verifySession } from "@/lib/session";
+import { getSessionData } from "@/app/(DataAccessLayer)/(appServices)/calls/getSession/callGetSessionData";
 
 import { CreateCampaignApi } from "@/app/(DataAccessLayer)/(appServices)/calls/campaigns/createCampaign/callCreateCampaignApi";
 import { LoadSubaccountsApi } from "@/app/(DataAccessLayer)/(appServices)/calls/campaigns/subaccounts/callSubaccountsApi";
@@ -61,7 +62,7 @@ export const getUserPlanInfo = async (): Promise<{
   user_type: string;
   allow_clicks: boolean;
 }> => {
-  const payload = await getCurrentSession();
+  const payload = await getSessionData();
   if (!payload?.userData) throw new Error("Sessão inválida");
 
   const userData = typeof payload.userData === "string"

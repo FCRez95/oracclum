@@ -1,14 +1,14 @@
 /* eslint-disable no-undef */
 import { ChangePassController } from './change-pass-controller'
-import { ServerError } from '../../errors'
-import { ChangePass } from "../../../domain/usecases/account/change-password";
-import { ok, serverError } from "../../helpers/http-helper";
-import { Controller, HttpRequest, HttpResponse } from "../../protocols";
-import { AccountModel } from '../signup/signup-controller-protocols';
+import { InvalidParamError, ServerError } from '../../errors'
+import { ChangePass } from '../../../domain/usecases/account/change-password'
+import { badRequest, ok, serverError, unauthorized } from '../../helpers/http-helper'
+import { HttpRequest } from '../../protocols'
 
 const makeChangePass = (): ChangePass => {
   class ChangePassStub implements ChangePass {
-    async change (id_user: number, new_pass : string): Promise<void> {
+    async change (): Promise<boolean> {
+      return true
     }
   }
   return new ChangePassStub()
@@ -16,8 +16,9 @@ const makeChangePass = (): ChangePass => {
 
 const makeFakeRequest = (): HttpRequest => ({
   body: {
-    newPass: 'any_pass',
-    idUser: 1,
+    currentPassword: 'current_password',
+    newPassword: 'replacement_password',
+    idUser: 1
   }
 })
 
@@ -38,9 +39,26 @@ const makeSut = (): SutTypes => {
 describe('ChangePassword Controller', () => {
   test('Should call ChangePass with correct values', async () => {
     const { sut, changePassStub } = makeSut()
-    const addSpy = jest.spyOn(changePassStub, 'change')
+    const changeSpy = jest.spyOn(changePassStub, 'change')
     await sut.handle(makeFakeRequest())
-    expect(addSpy).toHaveBeenCalledWith(1, 'any_pass')
+    expect(changeSpy).toHaveBeenCalledWith(1, 'current_password', 'replacement_password')
+  })
+
+  test('Should return 400 when the current password is missing', async () => {
+    const { sut, changePassStub } = makeSut()
+    const changeSpy = jest.spyOn(changePassStub, 'change')
+    const request = makeFakeRequest()
+    delete request.body.currentPassword
+
+    await expect(sut.handle(request)).resolves.toEqual(badRequest(new InvalidParamError('currentPassword')))
+    expect(changeSpy).not.toHaveBeenCalled()
+  })
+
+  test('Should return 401 when password verification fails', async () => {
+    const { sut, changePassStub } = makeSut()
+    jest.spyOn(changePassStub, 'change').mockResolvedValueOnce(false)
+
+    await expect(sut.handle(makeFakeRequest())).resolves.toEqual(unauthorized())
   })
 
   test('Should return 500 if ChangePass throws', async () => {

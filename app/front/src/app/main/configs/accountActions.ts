@@ -5,13 +5,14 @@ import { getSessionData } from "@/app/(DataAccessLayer)/(appServices)/calls/getS
 import { ChangePassword } from "@/app/(DataAccessLayer)/(appServices)/calls/changePassword/callChangePassword";
 import { ChangePasswordState } from "./components/accountSettings";
 import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/session";
 import { createSession } from "@/app/(DataAccessLayer)/(appServices)/calls/createSession/callCreateSession";
 import { CallerWrapper } from "@/utils/CallerWrapper";
 import { loadEnrichedUserData } from "@/app/(DataAccessLayer)/(appServices)/calls/user/callLoadEnrichedUserData";
 import { abortTimeout } from "@/app/(DataAccessLayer)/(routeHandlers)/api/abortTimeout";
 import { ExternalURL } from "@/utils/apiRouter";
-import { isFrontendMockDemoSession } from "@/demo/demoMode";
+import { isAnyDemoSession, isFrontendMockDemoSession } from "@/demo/demoMode";
 import { getDemoEnrichedUserData } from "@/demo/demoData";
 
 export async function getAccountSession() {
@@ -77,14 +78,16 @@ export async function changePasswordAction(
 
   const response = await ChangePassword(session.accessToken, currentPassword, newPassword);
 
-  if (response.success) {
-    return {
-      success: true,
-      message: "Senha alterada com sucesso!",
-    };
+  if (!response.success) {
+    return { success: false, message: response.message || "Erro ao alterar a senha." };
   }
 
-  return { success: false, message: response.message || "Erro ao alterar a senha." };
+  if (isAnyDemoSession(session)) {
+    return { success: true, message: "Senha alterada no modo demo." };
+  }
+
+  (await cookies()).delete("session");
+  redirect("/login");
 }
 
 export async function acceptContractTermsAction() {

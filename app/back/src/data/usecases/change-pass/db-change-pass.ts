@@ -1,18 +1,22 @@
 import { ChangePass } from '../../../domain/usecases/account/change-password'
 import { ChangePassRepository } from '../../protocols/db/account/change-pass-repository'
-import { Hasher } from '../authentication/db-authentication-protocols'
+import { LoadAccountByIdRepository } from '../../protocols/db/account/load-account-by-id-repository'
+import { HashComparer } from '../../protocols/criptography/hash-comparer'
+import { Hasher } from '../../protocols/criptography/hasher'
 
 export class DbChangePass implements ChangePass {
-  private readonly hasher: Hasher
-  private readonly changePassRepository: ChangePassRepository
+  constructor (
+    private readonly passwordHasher: Hasher & HashComparer,
+    private readonly accountRepository: LoadAccountByIdRepository & ChangePassRepository
+  ) {}
 
-  constructor (hasher: Hasher, changePassRepository: ChangePassRepository) {
-    this.hasher = hasher
-    this.changePassRepository = changePassRepository
-  }
+  async change (idUser: number, currentPassword: string, newPassword: string): Promise<boolean> {
+    const account = await this.accountRepository.loadById(idUser)
+    if (!account || !(await this.passwordHasher.compare(currentPassword, account.password))) {
+      return false
+    }
 
-  async change (id_user: number, password: string): Promise<void> {
-    const hashed_pass = await this.hasher.hash(password)
-    await this.changePassRepository.changePassword(id_user, hashed_pass)
+    const newHash = await this.passwordHasher.hash(newPassword)
+    return this.accountRepository.changePassword(idUser, account.password, newHash)
   }
 }

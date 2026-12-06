@@ -70,7 +70,7 @@ describe('Authentication Middleware', () => {
   test('Should return 200 if LoadAccountByToken returns an account', async () => {
     const { sut } = makeSut()
     const httpResponse = await sut.handle(makeFakeRequest())
-    expect(httpResponse).toEqual(ok({ idUser: 1 }))
+    expect(httpResponse).toEqual(ok({ idUser: 1, isBackendDemo: false }))
   })
 
   test('Should return 500 if LoadAccountByToken throws', async () => {

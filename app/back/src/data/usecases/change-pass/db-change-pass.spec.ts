@@ -1,69 +1,57 @@
-/* eslint-disable no-undef */
-import { ChangePassRepository } from '../../protocols/db/account/change-pass-repository'
-import { AccountModel, Hasher } from '../authentication/db-authentication-protocols'
 import { DbChangePass } from './db-change-pass'
 
-const makeHasher = (): Hasher => {
-  class HasherStub implements Hasher {
-    async hash (value: string): Promise<string> {
-      return new Promise(resolve => resolve('hashed_password'))
-    }
+const makeSut = () => {
+  const passwordHasher = {
+    compare: jest.fn().mockResolvedValue(true),
+    hash: jest.fn().mockResolvedValue('replacement_hash')
   }
-  return new HasherStub()
-}
-
-const makeChangePassRepository = (): ChangePassRepository => {
-  class ChangePassRepositoryStub implements ChangePassRepository {
-    async changePassword (id_user: number, hashed_pass:string): Promise<void> {
-     
-    }
+  const accountRepository = {
+    loadById: jest.fn().mockResolvedValue({ password: 'current_hash' }),
+    changePassword: jest.fn().mockResolvedValue(true)
   }
-  return new ChangePassRepositoryStub()
+  const sut = new DbChangePass(passwordHasher, accountRepository)
+  return { sut, passwordHasher, accountRepository }
 }
 
-interface SutTypes {
-  sut: DbChangePass
-  hasherStub: Hasher
-  changePassRepositoryStub: ChangePassRepository
-}
+describe('DbChangePass', () => {
+  test('verifies the current password before storing the replacement hash', async () => {
+    const { sut, passwordHasher, accountRepository } = makeSut()
 
-const makeSut = (): SutTypes => {
-  const hasherStub = makeHasher()
-  const changePassRepositoryStub = makeChangePassRepository()
-  const sut = new DbChangePass(hasherStub, changePassRepositoryStub)
-  return {
-    sut,
-    hasherStub,
-    changePassRepositoryStub
-  }
-}
-
-describe('DbAddAccouont', () => {
-  test('Should call Hasher with correct password', async () => {
-    const { sut, hasherStub } = makeSut()
-    const hasherSpy = jest.spyOn(hasherStub, 'hash')
-    await sut.change(1, 'any_pass')
-    expect(hasherSpy).toHaveBeenCalledWith('any_pass')
+    await expect(sut.change(1, 'current_password', 'replacement_password')).resolves.toBe(true)
+    expect(accountRepository.loadById).toHaveBeenCalledWith(1)
+    expect(passwordHasher.compare).toHaveBeenCalledWith('current_password', 'current_hash')
+    expect(passwordHasher.hash).toHaveBeenCalledWith('replacement_password')
+    expect(accountRepository.changePassword).toHaveBeenCalledWith(1, 'current_hash', 'replacement_hash')
   })
 
-  test('Should throw if Hasher throws', async () => {
-    const { sut, hasherStub } = makeSut()
-    jest.spyOn(hasherStub, 'hash').mockReturnValueOnce(new Promise((resolve, reject) => reject(new Error())))
-    const promise = sut.change(1, 'any_pass')
-    await expect(promise).rejects.toThrow()
+  test('does not hash or store a replacement when the current password is wrong', async () => {
+    const { sut, passwordHasher, accountRepository } = makeSut()
+    passwordHasher.compare.mockResolvedValueOnce(false)
+
+    await expect(sut.change(1, 'wrong_password', 'replacement_password')).resolves.toBe(false)
+    expect(passwordHasher.hash).not.toHaveBeenCalled()
+    expect(accountRepository.changePassword).not.toHaveBeenCalled()
   })
 
-  test('Should call ChangePassRepository with correct password', async () => {
-    const { sut, changePassRepositoryStub } = makeSut()
-    const hasherSpy = jest.spyOn(changePassRepositoryStub, 'changePassword')
-    await sut.change(1, 'any_pass')
-    expect(hasherSpy).toHaveBeenCalledWith(1, 'hashed_password')
+  test('does not report success when the stored password has already changed', async () => {
+    const { sut, accountRepository } = makeSut()
+    accountRepository.changePassword.mockResolvedValueOnce(false)
+
+    await expect(sut.change(1, 'current_password', 'replacement_password')).resolves.toBe(false)
   })
 
-  test('Should throw if ChangePassRepository throws', async () => {
-    const { sut, changePassRepositoryStub } = makeSut()
-    jest.spyOn(changePassRepositoryStub, 'changePassword').mockReturnValueOnce(new Promise((resolve, reject) => reject(new Error())))
-    const promise = sut.change(1, 'any_pass')
-    await expect(promise).rejects.toThrow()
+  test('propagates a hashing error without updating the account', async () => {
+    const { sut, passwordHasher, accountRepository } = makeSut()
+    passwordHasher.hash.mockRejectedValueOnce(new Error('Hashing failed'))
+
+    await expect(sut.change(1, 'current_password', 'replacement_password')).rejects.toThrow('Hashing failed')
+    expect(accountRepository.changePassword).not.toHaveBeenCalled()
+  })
+
+  test('propagates a persistence error', async () => {
+    const { sut, accountRepository } = makeSut()
+    accountRepository.changePassword.mockRejectedValueOnce(new Error('Update failed'))
+
+    await expect(sut.change(1, 'current_password', 'replacement_password')).rejects.toThrow('Update failed')
   })
 })

@@ -6,6 +6,7 @@ import setUpRoutes from '../config/routes'
 import setUpMiddlewares from '../config/middlewares'
 import env from '../config/env'
 import mysql from 'mysql2'
+import bcrypt from 'bcrypt'
 import { insertOne, updateById } from '../../infra/db/mysql/mysql-helper'
 import { sign } from 'jsonwebtoken'
 
@@ -86,23 +87,43 @@ describe('Account Routes', () => {
   })
 
   describe('POST - /change-pass', () => {
-    test('Should return 200 on change pass success', async () => {
-      const result = await insertOne(testConnection, 'Users', {
-        name: 'valid_name',
-        email: 'mail3333@mail.com',
-        password: 'valid5_password',
-        user_type: 'cli',
+    test('requires the current password and revokes the token before a fresh login', async () => {
+      const email = 'password-change-fixture@example.com'
+      const currentPassword = 'FixturePassword1!'
+      const newPassword = 'FixturePassword2!'
+      const account = await insertOne(testConnection, 'Users', {
+        name: 'Password change fixture',
+        email,
+        password: await bcrypt.hash(currentPassword, 4),
+        cpfcnpj: '',
+        phone: '',
+        user_type: 'admin'
       })
-      const id = result.insertId
-      const accessToken = sign({ id }, env.jwtSecret)
-      const data = await updateById(testConnection, 'Users', 'access_token', id, accessToken)
-      await request(app1)
-        .post('/api/change-pass')
-        .set('x-access-token', accessToken)
-        .send({
-          newPass: 'any_pass'
-        })
-        .expect(200)
+      await insertOne(testConnection, 'user_consents', {
+        id_user: account.insertId,
+        contract_signed: 1
+      })
+
+      const { body: initialLogin } = await request(app1)
+        .post('/api/login').send({ email, password: currentPassword }).expect(200)
+      const oldToken: string = initialLogin.accessToken
+      const changePassword = () => request(app1).post('/api/change-pass').set('x-access-token', oldToken)
+      const sessionStatus = (token: string) => request(app1).get('/api/session/status').set('x-access-token', token)
+
+      await changePassword().send({ newPassword }).expect(400)
+      await changePassword().send({ currentPassword: 'IncorrectPassword1!', newPassword }).expect(401)
+      await sessionStatus(oldToken).expect(204).expect('Cache-Control', 'no-store')
+
+      await changePassword().send({ currentPassword, newPassword }).expect(200)
+      await sessionStatus(oldToken).expect(403)
+      await request(app1).get('/api/load-all-users').set('x-access-token', oldToken).expect(403)
+      await request(app1).post('/api/login').send({ email, password: currentPassword }).expect(401)
+
+      const { body: freshLogin } = await request(app1)
+        .post('/api/login').send({ email, password: newPassword }).expect(200)
+      expect(freshLogin.accessToken).not.toBe(oldToken)
+      await sessionStatus(freshLogin.accessToken).expect(204)
+      await sessionStatus(oldToken).expect(403)
     })
   })
 

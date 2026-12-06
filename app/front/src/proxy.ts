@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { verifySession } from "@/lib/session";
+import { verifyActiveSession } from "@/lib/session";
 import { allowedOrigins } from "@/config/appConfig";
 
 const protectedRoutes = ["/main/"];
@@ -58,8 +58,10 @@ export async function proxy(req: NextRequest) {
   const isAdminRoute = adminRoutes.some((route) => path.startsWith(route));
   const isLoginRoute = loginRoute.some((route) => path.startsWith(route));
 
+  if (!isProtectedRoute && !isLoginRoute) return NextResponse.next();
+
   const cookie = (await cookies()).get("session")?.value;
-  const session = await verifySession(cookie);
+  const session = await verifyActiveSession(cookie);
 
   if (isProtectedRoute && !session) {
     return NextResponse.redirect(new URL("/login", req.nextUrl.origin));
