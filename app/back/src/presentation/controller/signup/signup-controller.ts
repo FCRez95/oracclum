@@ -17,14 +17,14 @@ export class SignUpController implements Controller {
       if (error) {
         return badRequest(error)
       }
-      const { name, email, password, cpfcnpj, phone, user_type } = httpRequest.body
+      const { name, email, password, cpfcnpj, phone } = httpRequest.body
       const account = await this.addAccount.add({
         name: name || '',
         email,
         password,
         cpfcnpj: cpfcnpj || '',
         phone: phone,
-        user_type: user_type || 'ancient'
+        user_type: 'trial'
       })
       if (!account) {
         return forbidden(new EmailInUseError())

@@ -18,7 +18,7 @@ const makeFakeAccount = (): AccountModel => ({
   name: 'valid_name',
   email: 'valid_email@mail.com',
   password: 'valid_password',
-  user_type: 'cli',
+  user_type: 'trial',
   allow_clicks: true
 })
 
@@ -27,7 +27,8 @@ const makeFakeRequest = (): HttpRequest => ({
     name: 'any_email',
     email: 'any_email@mail.com',
     password: 'any_password',
-    passwordConfirmation: 'any_password'
+    passwordConfirmation: 'any_password',
+    phone: 'any_phone'
   }
 })
 
@@ -57,16 +58,23 @@ const makeSut = (): SutTypes => {
   }
 }
 
-describe('SingUp Controller', () => {
-  test('Should call AddAcount with correct values', async () => {
+describe('SignUp Controller', () => {
+  test.each([
+    { condition: 'omits a role', extraFields: {} },
+    { condition: 'includes a role', extraFields: { user_type: 'mestre' } }
+  ])('Should assign the trial role when signup $condition', async ({ extraFields }) => {
     const { sut, addAccountStub } = makeSut()
     const addSpy = jest.spyOn(addAccountStub, 'add')
-    await sut.handle(makeFakeRequest())
+    const request = makeFakeRequest()
+    request.body = { ...request.body, ...extraFields }
+    await sut.handle(request)
     expect(addSpy).toHaveBeenCalledWith({
       name: 'any_email',
       email: 'any_email@mail.com',
       password: 'any_password',
-      user_type: 'cli'
+      cpfcnpj: '',
+      phone: 'any_phone',
+      user_type: 'trial'
     })
   })
 

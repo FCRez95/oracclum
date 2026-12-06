@@ -6,8 +6,7 @@ export const SignupApi = async (
   password: string,
   passwordConfirmation: string,
   cpfcnpj: string,
-  phone: string,
-  user_type: string = "trial"
+  phone: string
 ) => {
   try {
     const response = await fetch(internalApiUrl("/auth/signup"), {
@@ -15,7 +14,7 @@ export const SignupApi = async (
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name, email, password, passwordConfirmation, cpfcnpj, phone, user_type }),
+      body: JSON.stringify({ name, email, password, passwordConfirmation, cpfcnpj, phone }),
     });
 
     if (!response.ok) {
