@@ -22,7 +22,7 @@ const makeFakeCampaign = () => ({
 
 
 const makeFakeAds = () => ({
-  id_ad_set: 1,
+  id_ad_set: '1',
   name: 'any_title',
   summary: makeFakeOptimizeData()
 })
@@ -41,7 +41,7 @@ const makeFakeOptimizeData = () => ({
 })
 
 const makeFakeExternalInfo = () => ({
-  id_meta: 1,
+  id_meta: '1',
   name: 'any_title',
   expenses: 1,
   clicks: 1,
@@ -65,14 +65,22 @@ const makeLoadAdSetOptimizationDataRepository = (): LoadAdsetOptimizationDataRep
     async loadAdsetOptData(): Promise<InternalOptimizationData> {
       return new Promise(resolve => resolve(makeFakeOptimizeData()))
     }
+
+    async loadAdsetOptDataByDateRange(): Promise<InternalOptimizationData> {
+      return makeFakeOptimizeData()
+    }
   }
   return new LoadAdSetOptimizationDataRepositoryStub()
 }
 
 const makeGetMetaAdSetInfo = (): GetMetaAdSetInfo => {
   class GetMetaAdSetInfoStub implements GetMetaAdSetInfo {
-    async getMetaAdSetsInfo(id_user: number, id_campaign_meta: number, days: number): Promise<MetaAdSetInfo[]> {
+    async getMetaAdSetsInfo(): Promise<MetaAdSetInfo[]> {
       return new Promise(resolve => resolve([makeFakeExternalInfo()]))
+    }
+
+    async getMetaAdSetsInfoByDateRange(): Promise<MetaAdSetInfo[]> {
+      return [makeFakeExternalInfo()]
     }
   }
   return new GetMetaAdSetInfoStub()
@@ -136,11 +144,11 @@ describe('DbLoadAllMetaAdSets usecase', () => {
   })
 
   describe('LoadAdsetOptimizationDataRepository', () => {
-    test('Should call LoadAdsetOptimizationDataRepository with correct values', async () => {
+    test('Should pass the owned campaign ID to the ad-set aggregate', async () => {
       const { sut, loadAdSetOptimizationDataRepositoryStub } = makeSut()
       const loadSpy = jest.spyOn(loadAdSetOptimizationDataRepositoryStub, 'loadAdsetOptData')
       await sut.loadAll(1,1,1)
-      expect(loadSpy).toHaveBeenCalledWith(makeFakeAds().id_ad_set, 1)
+      expect(loadSpy).toHaveBeenCalledWith(makeFakeCampaign().id, makeFakeAds().id_ad_set, 1)
     })
 
     test('Should throw if LoadAdsetOptimizationDataRepository throws', async () => {
@@ -156,7 +164,7 @@ describe('DbLoadAllMetaAdSets usecase', () => {
       const { sut, getMetaAdSetsInfoStub } = makeSut()
       const loadSpy = jest.spyOn(getMetaAdSetsInfoStub, 'getMetaAdSetsInfo')
       await sut.loadAll(1,2,1)
-      expect(loadSpy).toHaveBeenCalledWith(1, 1, 1)
+      expect(loadSpy).toHaveBeenCalledWith(1, '1', 1)
     })
 
     test('Should throw if GetMetaAdSetInfo throws', async () => {

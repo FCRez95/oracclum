@@ -44,7 +44,7 @@ export class DbLoadAllMetaAdSets implements LoadAllMetaAdSets {
 
     const external_summary_all_ads = await this.getMetaAdSetInfo.getMetaAdSetsInfo(idUser, idMeta, days)
     const ads_summary = await Promise.all(external_summary_all_ads.map(async item => {
-      const internalData = await this.loadAdsetOptimizationDataRepository.loadAdsetOptData(item.id_meta, days)
+      const internalData = await this.loadAdsetOptimizationDataRepository.loadAdsetOptData(campaign.id, item.id_meta, days)
       return this.buildAdSetModel(item, internalData)
     }))
 
@@ -61,7 +61,7 @@ export class DbLoadAllMetaAdSets implements LoadAllMetaAdSets {
 
     const external_summary_all_ads = await this.getMetaAdSetInfo.getMetaAdSetsInfoByDateRange(idUser, idMeta, dateRange)
     const ads_summary = await Promise.all(external_summary_all_ads.map(async item => {
-      const internalData = await this.loadAdsetOptimizationDataRepository.loadAdsetOptDataByDateRange(item.id_meta, dateRange)
+      const internalData = await this.loadAdsetOptimizationDataRepository.loadAdsetOptDataByDateRange(campaign.id, item.id_meta, dateRange)
       return this.buildAdSetModel(item, internalData)
     }))
 

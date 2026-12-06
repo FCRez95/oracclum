@@ -89,7 +89,7 @@ describe('Clicks Mysql Repository', () => {
 			revenue: 10.0
 
     })
-    const adSetOptimizationData = await sut.loadAdsetOptData(1, 0)
+    const adSetOptimizationData = await sut.loadAdsetOptData(campaign.insertId, '1', 0)
     expect(adSetOptimizationData).toBeTruthy()
     expect(adSetOptimizationData.revenue).toBe(10.0)
     expect(adSetOptimizationData.checkout).toBe(1)

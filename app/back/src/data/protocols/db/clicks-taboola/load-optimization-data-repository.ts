@@ -14,26 +14,28 @@ export interface OptimizationDataBySite extends InternalOptimizationData {
 
 export interface LoadOptimizationDataRepository {
   load (
-    days?: number,
-    id_campaign?: number,
+    days: number | undefined,
+    id_campaign: number,
     id_ads?: number,
     id_site?: number | string
   ): Promise<InternalOptimizationData | null>
 
   loadByDateRange(
     dateRange: { startDate: string, endDate: string },
-    id_campaign?: number,
+    id_campaign: number,
     id_ads?: number,
     id_site?: number | string
   ): Promise<InternalOptimizationData | null>
 
   loadAdsSummariesByIds(
     days: number,
+    idCampaign: number,
     adIds: number[]
   ): Promise<OptimizationDataByAd[]>
 
   loadAdsSummariesByIdsByDateRange(
     dateRange: { startDate: string, endDate: string },
+    idCampaign: number,
     adIds: number[]
   ): Promise<OptimizationDataByAd[]>
 

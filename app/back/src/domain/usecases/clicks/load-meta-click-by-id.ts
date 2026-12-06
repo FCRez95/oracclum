@@ -1,5 +1,5 @@
 import { MetaClickModel } from "../../models/meta-click"
 
 export interface LoadMetaClickById {
-  load(idClick: string): Promise<MetaClickModel | null>
+  load(idClick: string, idUser: number): Promise<MetaClickModel | null>
 }

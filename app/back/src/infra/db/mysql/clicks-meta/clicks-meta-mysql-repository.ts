@@ -203,13 +203,14 @@ export class ClickMetaMysqlRepository
   }
 
   async loadAdsetOptData(
+    idCampaign: number,
     id_ad_set: string,
     days: number
   ): Promise<InternalOptimizationData> {
     const dateFilter = this.buildDaysFilter(days)
     const data = await this.loadAggregate(
-      `WHERE id_ad_set = ? ${dateFilter}`,
-      [id_ad_set],
+      `WHERE id_campaign = ? AND id_ad_set = ? ${dateFilter}`,
+      [idCampaign, id_ad_set],
       'checkout = 1'
     )
 
@@ -221,13 +222,14 @@ export class ClickMetaMysqlRepository
   }
 
   async loadAdsetOptDataByDateRange(
+    idCampaign: number,
     id_ad_set: string,
     dateRange: { startDate: string; endDate: string }
   ): Promise<InternalOptimizationData> {
     const { clause, params } = this.buildDateRangeFilter(dateRange)
     const data = await this.loadAggregate(
-      `WHERE id_ad_set = ? ${clause}`,
-      [id_ad_set, ...params],
+      `WHERE id_campaign = ? AND id_ad_set = ? ${clause}`,
+      [idCampaign, id_ad_set, ...params],
       'checkout = 1'
     )
 
@@ -239,13 +241,14 @@ export class ClickMetaMysqlRepository
   }
 
   async loadAdOptData(
+    idCampaign: number,
     id_ad_meta: string,
     days: number
   ): Promise<InternalOptimizationData> {
     const dateFilter = this.buildDaysFilter(days)
     const data = await this.loadAggregate(
-      `WHERE id_ad_meta = ? ${dateFilter}`,
-      [id_ad_meta],
+      `WHERE id_campaign = ? AND id_ad_meta = ? ${dateFilter}`,
+      [idCampaign, id_ad_meta],
       'checkout = 1'
     )
 
@@ -257,13 +260,14 @@ export class ClickMetaMysqlRepository
   }
 
   async loadAdOptDataByDateRange(
+    idCampaign: number,
     id_ad_meta: string,
     dateRange: { startDate: string; endDate: string }
   ): Promise<InternalOptimizationData> {
     const { clause, params } = this.buildDateRangeFilter(dateRange)
     const data = await this.loadAggregate(
-      `WHERE id_ad_meta = ? ${clause}`,
-      [id_ad_meta, ...params],
+      `WHERE id_campaign = ? AND id_ad_meta = ? ${clause}`,
+      [idCampaign, id_ad_meta, ...params],
       'checkout = 1'
     )
 
@@ -274,9 +278,14 @@ export class ClickMetaMysqlRepository
     return data
   }
 
-  async loadByIdClick(idClick: string): Promise<MetaClickModel | null> {
-    const query = 'SELECT * FROM clicks_meta WHERE id_click = ?'
-    const rows = await runQuery(this.connectionPool, query, [idClick])
+  async loadByIdClick(idClick: string, idUser: number): Promise<MetaClickModel | null> {
+    const query = `
+      SELECT clicks.*
+      FROM clicks_meta AS clicks
+      INNER JOIN campaigns AS campaign ON campaign.id = clicks.id_campaign
+      WHERE clicks.id_click = ? AND campaign.id_user = ?
+    `
+    const rows = await runQuery(this.connectionPool, query, [idClick, idUser])
     return rows[0] || null
   }
 }

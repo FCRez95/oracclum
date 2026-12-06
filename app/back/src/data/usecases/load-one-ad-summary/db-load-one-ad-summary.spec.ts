@@ -18,7 +18,8 @@ const makeFakeCampaign = () => ({
   revenue: 0,
   expenses: 0,
   total_checkout: 0,
-  click_auth: 'any_token'
+  click_auth: 'any_token',
+  external_id: '1'
 })
 
 const makeFakeOptimizeData = () => ({
@@ -133,7 +134,7 @@ const makeSut = (): SutTypes => {
   }
 }
 
-describe('DbLoadFunnelsByTime usecase', () => {
+describe('DbLoadOneAdSummary', () => {
   describe('LoadCampaignRepository', () => {
     test('Should call LoadCampaignRepository with correct values', async () => {
       const { sut, loadCampaignRepositoryStub } = makeSut()
@@ -158,11 +159,11 @@ describe('DbLoadFunnelsByTime usecase', () => {
   })
 
   describe('LoadOptimizationDataRepository', () => {
-    test('Should call LoadOptimizationDataRepository with correct values', async () => {
+    test('Should pass the owned campaign ID to the ad aggregate', async () => {
       const { sut, loadOptimizationDataRepositoryStub } = makeSut()
       const loadSpy = jest.spyOn(loadOptimizationDataRepositoryStub, 'load')
       await sut.loadOne(1,1,1,1)
-      expect(loadSpy).toHaveBeenCalledWith(1, undefined, 1)
+      expect(loadSpy).toHaveBeenCalledWith(1, makeFakeCampaign().id, 1)
     })
 
     test('Should throw if LoadAllAdsRepository throws', async () => {

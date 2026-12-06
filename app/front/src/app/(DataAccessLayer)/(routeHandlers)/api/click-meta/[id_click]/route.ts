@@ -52,7 +52,7 @@ export async function GET(
     const responseBody = await backendResponse.text();
 
     if (!backendResponse.ok) {
-      if (backendResponse.status === 400) {
+      if (backendResponse.status === 400 || backendResponse.status === 404) {
         console.error("Backend Meta test click not ready:", backendResponse.status, responseBody);
         return upstreamErrorResponse(
           "Click de teste da Meta ainda nao foi gerado no backend. O usuario ainda nao clicou no link ou houve erro no digestor.",

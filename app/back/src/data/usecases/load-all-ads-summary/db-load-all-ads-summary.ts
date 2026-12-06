@@ -19,12 +19,13 @@ export class DbLoadAllAdsSummary implements LoadAllAdsSummary {
     this.getExternalAdsInfo = getExternalAdsInfo
   }
 
-  private async getTaboolaId(idUser: number, id_campaign: number): Promise<number | null> {
+  private async getTaboolaCampaign(idUser: number, id_campaign: number): Promise<{ campaignId: number; taboolaId: number } | null> {
     const campaign = await this.loadCampaignRepository.loadCampaign(id_campaign);
     if (!campaign || campaign.id_user !== idUser) {
       return null;
     }
-    return Number(campaign.external_id);
+    const taboolaId = Number(campaign.external_id);
+    return taboolaId ? { campaignId: campaign.id, taboolaId } : null;
   }
 
   private buildAdSummary(externalData: ExternalAdInfo, internalData: InternalOptimizationData): AdsSummaryModel {
@@ -72,21 +73,21 @@ export class DbLoadAllAdsSummary implements LoadAllAdsSummary {
   }
 
   async loadAll(idUser: number, id_campaign: number, days: number): Promise<AdsSummaryModel[]> {
-    const idTaboola = await this.getTaboolaId(idUser, id_campaign);
-    if (!idTaboola) return [];
+    const campaign = await this.getTaboolaCampaign(idUser, id_campaign);
+    if (!campaign) return [];
 
-    const external_ads = await this.getExternalAdsInfo.getExternalAdsInfo(idUser, idTaboola, days)
+    const external_ads = await this.getExternalAdsInfo.getExternalAdsInfo(idUser, campaign.taboolaId, days)
     const adIds = external_ads.map((item) => item.id_taboola)
     const internalRows = adIds.length
-      ? await this.loadAdsSummaryByClicks.loadAdsSummariesByIds(days, adIds)
+      ? await this.loadAdsSummaryByClicks.loadAdsSummariesByIds(days, campaign.campaignId, adIds)
       : []
-    const internalByAdId = new Map<number, InternalOptimizationData>()
+    const internalByAdId = new Map<string, InternalOptimizationData>()
     internalRows.forEach((row) => {
-      internalByAdId.set(row.id_ads_taboola, row)
+      internalByAdId.set(String(row.id_ads_taboola), row)
     })
 
     return external_ads.map((item) => {
-      const internal = internalByAdId.get(item.id_taboola) || { revenue: 0, sales: 0, checkout: 0 }
+      const internal = internalByAdId.get(String(item.id_taboola)) || { revenue: 0, sales: 0, checkout: 0 }
       return this.buildAdSummary(item, internal)
     })
   }
@@ -96,21 +97,21 @@ export class DbLoadAllAdsSummary implements LoadAllAdsSummary {
     id_campaign: number,
     dateRange: { startDate: string; endDate: string }
   ): Promise<AdsSummaryModel[]> {
-    const idTaboola = await this.getTaboolaId(idUser, id_campaign);
-    if (!idTaboola) return [];
+    const campaign = await this.getTaboolaCampaign(idUser, id_campaign);
+    if (!campaign) return [];
 
-    const external_ads = await this.getExternalAdsInfo.getExternalAdsInfoByDateRange(idUser, idTaboola, dateRange)
+    const external_ads = await this.getExternalAdsInfo.getExternalAdsInfoByDateRange(idUser, campaign.taboolaId, dateRange)
     const adIds = external_ads.map((item) => item.id_taboola)
     const internalRows = adIds.length
-      ? await this.loadAdsSummaryByClicks.loadAdsSummariesByIdsByDateRange(dateRange, adIds)
+      ? await this.loadAdsSummaryByClicks.loadAdsSummariesByIdsByDateRange(dateRange, campaign.campaignId, adIds)
       : []
-    const internalByAdId = new Map<number, InternalOptimizationData>()
+    const internalByAdId = new Map<string, InternalOptimizationData>()
     internalRows.forEach((row) => {
-      internalByAdId.set(row.id_ads_taboola, row)
+      internalByAdId.set(String(row.id_ads_taboola), row)
     })
 
     return external_ads.map((item) => {
-      const internal = internalByAdId.get(item.id_taboola) || { revenue: 0, sales: 0, checkout: 0 }
+      const internal = internalByAdId.get(String(item.id_taboola)) || { revenue: 0, sales: 0, checkout: 0 }
       return this.buildAdSummary(item, internal)
     })
   }

@@ -54,12 +54,20 @@ export class ClickMysqlRepository implements LoadOptimizationDataRepository, Loa
   }
 
   async load(
-    days?: number,
-    id_campaign?: number,
+    days: number | undefined,
+    id_campaign: number,
     id_ads?: number,
     id_site?: number | string
   ): Promise<InternalOptimizationData> {
     const dateFilter = this.buildDaysFilter(days)
+
+    if (id_campaign && id_ads !== undefined) {
+      return this.loadAggregate(
+        'clicks_taboola',
+        `WHERE id_campaign = ? AND id_ads_taboola = ? ${dateFilter}`,
+        [id_campaign, id_ads]
+      )
+    }
 
     if (id_campaign && id_site === undefined) {
       return this.loadAggregate(
@@ -77,24 +85,24 @@ export class ClickMysqlRepository implements LoadOptimizationDataRepository, Loa
       )
     }
 
-    if (id_ads) {
-      return this.loadAggregate(
-        'clicks_taboola',
-        `WHERE id_ads_taboola = ? ${dateFilter}`,
-        [id_ads]
-      )
-    }
-
     return null
   }
 
   async loadByDateRange(
     dateRange: { startDate: string; endDate: string },
-    id_campaign?: number,
+    id_campaign: number,
     id_ads?: number,
     id_site?: number | string
   ): Promise<InternalOptimizationData> {
     const { clause, params } = this.buildDateRangeFilter(dateRange)
+
+    if (id_campaign && id_ads !== undefined) {
+      return this.loadAggregate(
+        'clicks_taboola',
+        `WHERE id_campaign = ? AND id_ads_taboola = ? ${clause}`,
+        [id_campaign, id_ads, ...params]
+      )
+    }
 
     if (id_campaign && id_site === undefined) {
       return this.loadAggregate(
@@ -109,14 +117,6 @@ export class ClickMysqlRepository implements LoadOptimizationDataRepository, Loa
         'clicks_taboola',
         `WHERE id_campaign = ? AND id_site = ? ${clause}`,
         [id_campaign, id_site, ...params]
-      )
-    }
-
-    if (id_ads) {
-      return this.loadAggregate(
-        'clicks_taboola',
-        `WHERE id_ads_taboola = ? ${clause}`,
-        [id_ads, ...params]
       )
     }
 
@@ -231,9 +231,14 @@ export class ClickMysqlRepository implements LoadOptimizationDataRepository, Loa
     }))
   }
 
-  async loadByIdClick(idClick: string): Promise<ClickModel | null> {
-    const query = 'SELECT * FROM clicks_taboola WHERE id_click = ?'
-    const rows = await runQuery(this.connectionPool, query, [idClick])
+  async loadByIdClick(idClick: string, idUser: number): Promise<ClickModel | null> {
+    const query = `
+      SELECT clicks.*
+      FROM clicks_taboola AS clicks
+      INNER JOIN campaigns AS campaign ON campaign.id = clicks.id_campaign
+      WHERE clicks.id_click = ? AND campaign.id_user = ?
+    `
+    const rows = await runQuery(this.connectionPool, query, [idClick, idUser])
     return rows[0] || null
   }
 
@@ -383,7 +388,7 @@ export class ClickMysqlRepository implements LoadOptimizationDataRepository, Loa
     }))
   }
 
-  async loadAdsSummariesByIds(days: number, adIds: number[]): Promise<OptimizationDataByAd[]> {
+  async loadAdsSummariesByIds(days: number, idCampaign: number, adIds: number[]): Promise<OptimizationDataByAd[]> {
     if (!adIds.length) return []
     const dateFilter = this.buildDaysFilter(days)
     const query = `
@@ -393,10 +398,10 @@ export class ClickMysqlRepository implements LoadOptimizationDataRepository, Loa
         SUM(CASE WHEN revenue > 0 THEN 1 ELSE 0 END) AS sales,
         SUM(CASE WHEN checkout > 0 THEN 1 ELSE 0 END) AS checkout
       FROM clicks_taboola
-      WHERE id_ads_taboola IN (?) ${dateFilter}
+      WHERE id_campaign = ? AND id_ads_taboola IN (?) ${dateFilter}
       GROUP BY id_ads_taboola
     `
-    const rows = await runQuery(this.connectionPool, query, [adIds])
+    const rows = await runQuery(this.connectionPool, query, [idCampaign, adIds])
     return rows.map((row) => ({
       id_ads_taboola: row.id_ads_taboola,
       revenue: row.revenue ?? 0,
@@ -407,6 +412,7 @@ export class ClickMysqlRepository implements LoadOptimizationDataRepository, Loa
 
   async loadAdsSummariesByIdsByDateRange(
     dateRange: { startDate: string; endDate: string },
+    idCampaign: number,
     adIds: number[]
   ): Promise<OptimizationDataByAd[]> {
     if (!adIds.length) return []
@@ -418,10 +424,10 @@ export class ClickMysqlRepository implements LoadOptimizationDataRepository, Loa
         SUM(CASE WHEN revenue > 0 THEN 1 ELSE 0 END) AS sales,
         SUM(CASE WHEN checkout > 0 THEN 1 ELSE 0 END) AS checkout
       FROM clicks_taboola
-      WHERE id_ads_taboola IN (?) ${clause}
+      WHERE id_campaign = ? AND id_ads_taboola IN (?) ${clause}
       GROUP BY id_ads_taboola
     `
-    const rows = await runQuery(this.connectionPool, query, [adIds, ...params])
+    const rows = await runQuery(this.connectionPool, query, [idCampaign, adIds, ...params])
     return rows.map((row) => ({
       id_ads_taboola: row.id_ads_taboola,
       revenue: row.revenue ?? 0,

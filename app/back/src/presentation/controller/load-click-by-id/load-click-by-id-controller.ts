@@ -1,6 +1,6 @@
 import { LoadClickById } from '../../../domain/usecases/clicks/load-click-by-id'
 import { NotFoundError } from '../../errors'
-import { badRequest, ok, serverError } from '../../helpers/http-helper'
+import { badRequest, notFound, ok, serverError } from '../../helpers/http-helper'
 import { Controller, HttpRequest, HttpResponse } from '../../protocols'
 
 export class LoadClickByIdController implements Controller {
@@ -17,9 +17,10 @@ export class LoadClickByIdController implements Controller {
         return badRequest(new Error('Missing param: id_click'))
       }
 
-      const click = await this.loadClickById.load(id_click)
+      const { idUser } = httpRequest.body
+      const click = await this.loadClickById.load(id_click, idUser)
       if (!click) {
-        return badRequest(new NotFoundError('Click'))
+        return notFound(new NotFoundError('Click'))
       }
 
       return ok(click)
