@@ -29,8 +29,7 @@ export const signupAction = async (
       password,
       passwordConfirmation,
       cpfcnpj,
-      phone,
-      "trial"
+      phone
     );
 
     if (!signupResponse.success) {

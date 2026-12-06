@@ -24,6 +24,7 @@ config.testMatch = [
   '<rootDir>/src/presentation/controller/login/**/*.spec.ts',
   '<rootDir>/src/presentation/controller/logout/**/*.spec.ts',
   '<rootDir>/src/presentation/controller/register-wait-list/**/*.spec.ts',
+  '<rootDir>/src/presentation/controller/signup/**/*.spec.ts',
   '<rootDir>/src/main/factories/controllers/add-campaign/**/*.spec.ts',
   '<rootDir>/src/main/factories/controllers/add-taboola-info-controller/**/*.spec.ts',
   '<rootDir>/src/main/factories/controllers/login/**/*.spec.ts'
@@ -53,6 +54,7 @@ config.collectCoverageFrom = [
   '<rootDir>/src/presentation/controller/login/**/*.ts',
   '<rootDir>/src/presentation/controller/logout/**/*.ts',
   '<rootDir>/src/presentation/controller/register-wait-list/**/*.ts',
+  '<rootDir>/src/presentation/controller/signup/**/*.ts',
   '<rootDir>/src/main/factories/controllers/add-campaign/**/*.ts',
   '<rootDir>/src/main/factories/controllers/add-taboola-info-controller/**/*.ts',
   '<rootDir>/src/main/factories/controllers/login/**/*.ts',
