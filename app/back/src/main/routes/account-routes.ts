@@ -30,6 +30,12 @@ export default (router: Router, pool: Pool) => {
   
   router.post('/signup', adptRoute(makeSignUpController(pool)))
   router.post('/login', backendDemoLogin, adptRoute(makeLoginController(pool)))
+  router.get('/session/status', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store')
+    next()
+  }, auth, (_req, res) => {
+    res.sendStatus(204)
+  })
   router.get('/loadUserData', backendDemoByToken(() => backendDemoData.user()), adptRoute(makeLoadUserDataController(pool)))
   router.post('/logout', auth, backendDemoResponse(() => backendDemoData.ok('Demo logout completed.')), adptRoute(makeLogoutController(pool)))
   router.post('/change-pass', auth, userConsentsAuth, backendDemoResponse(() => backendDemoData.ok('Demo password changed.')), adptRoute(makeChangePassController(pool)))

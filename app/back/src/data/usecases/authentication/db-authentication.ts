@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import {
   Authentication,
   AuthenticationModel,
@@ -5,20 +6,20 @@ import {
   HashComparer,
   Encrypter,
   AccountModel,
-  UpdateAccessTokenRepository
+  UpdateAccessTokenForPasswordRepository
 } from './db-authentication-protocols'
 
 export class DbAuthentication implements Authentication {
   private readonly loadAccountByEmailRepository: LoadAccountByEmailRepository
   private readonly hashComparer: HashComparer
   private readonly encrypter: Encrypter
-  private readonly updateAccessTokenRepository: UpdateAccessTokenRepository
+  private readonly updateAccessTokenRepository: UpdateAccessTokenForPasswordRepository
 
   constructor (
     loadAccountByEmailRepository: LoadAccountByEmailRepository,
     hashComparer: HashComparer,
     encrypter: Encrypter,
-    updateAccessTokenRepository: UpdateAccessTokenRepository
+    updateAccessTokenRepository: UpdateAccessTokenForPasswordRepository
   ) {
     this.loadAccountByEmailRepository = loadAccountByEmailRepository
     this.hashComparer = hashComparer
@@ -28,15 +29,14 @@ export class DbAuthentication implements Authentication {
 
   async auth (authentication: AuthenticationModel) {
     const account: AccountModel = await this.loadAccountByEmailRepository.loadByEmail(authentication.email)
-    if (account) {
-      const isAuthed = await this.hashComparer.compare(authentication.password, account.password)
-      if (isAuthed) {
-        const accessToken = await this.encrypter.encrypt(account.id)
-        await this.updateAccessTokenRepository.updateAccessToken(account.id, accessToken)
-        return accessToken
-      }
+    if (!account || !(await this.hashComparer.compare(authentication.password, account.password))) {
       return null
     }
-    return null
+
+    const accessToken = await this.encrypter.encrypt({ id: account.id, jti: randomUUID() })
+    const saved = await this.updateAccessTokenRepository.updateAccessTokenIfPasswordMatches(
+      account.id, accessToken, account.password
+    )
+    return saved ? accessToken : null
   }
 }

@@ -29,9 +29,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { currentPassword, newPassword } = body;
 
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== "string" || !currentPassword ||
+        typeof newPassword !== "string" || !newPassword) {
       return NextResponse.json(
-        { message: "Missing required fields: id_user, currentPassword or newPassword." },
+        { message: "Current and new passwords are required." },
         { status: 400 }
       );
     }
@@ -56,6 +57,10 @@ export async function POST(request: NextRequest) {
     });
 
     clearTimeout(timeoutId);
+
+    if (response.status === 401) {
+      return NextResponse.json({ message: "Senha atual incorreta." }, { status: 401 });
+    }
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");

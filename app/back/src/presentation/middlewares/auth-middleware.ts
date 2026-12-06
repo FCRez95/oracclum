@@ -29,7 +29,7 @@ export class AuthMiddleware implements Middleware {
         const user = await this.loadAccountByToken.load(accessToken, this.role)
 
         if (user) {
-          return ok({ idUser: user.id })
+          return ok({ idUser: user.id, isBackendDemo: false })
         }
       }
       return forbidden(new AccessDeniedError())

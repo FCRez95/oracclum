@@ -1,3 +1,3 @@
 export interface ChangePass {
-  change (id_user: number, password: string): Promise<void>
+  change (idUser: number, currentPassword: string, newPassword: string): Promise<boolean>
 }

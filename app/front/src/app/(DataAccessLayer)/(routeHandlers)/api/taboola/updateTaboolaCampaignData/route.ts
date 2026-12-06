@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifyActiveSession } from "@/lib/session";
 import { TaboolaURL } from "@/utils/apiRouter";
 import { upstreamErrorResponse } from "@/app/(DataAccessLayer)/(routeHandlers)/api/errorResponses";
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(await verifyActiveSession(request.cookies.get("session")?.value))) {
+      return NextResponse.json({ message: "Invalid session" }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
 
     const accountId = searchParams.get("accountId");

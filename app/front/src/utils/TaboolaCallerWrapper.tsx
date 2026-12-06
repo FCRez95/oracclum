@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { TaboolaApi } from "@/app/(DataAccessLayer)/(appServices)/callTaboolaApi";
 import { encrypt } from "@/app/(DataAccessLayer)/(appServices)/calls/encrypt/callEncrypt";
-import { verifySession, SessionData } from "@/lib/session";
+import { verifyActiveSession, SessionData } from "@/lib/session";
 import { getSessionCookieOptions } from "@/lib/sessionCookie";
 import { SessionPayload } from "@/models/SessionPayload";
 
@@ -46,7 +46,7 @@ export async function TaboolaCallerWrapper<T>(
 
         if (error.message?.includes("Invalid") || error.message?.includes("401")) {
             const sessionCookie = getSessionCookie(cookieHeader);
-            const verifiedSession = await verifySession(sessionCookie);
+            const verifiedSession = await verifyActiveSession(sessionCookie);
             if (!verifiedSession?.accessToken) {
                 return Promise.reject(new Error("401"));
             }

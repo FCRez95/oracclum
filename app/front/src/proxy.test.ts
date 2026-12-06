@@ -8,7 +8,7 @@ import { cookies } from "next/headers";
 import * as session from "./lib/session";
 
 jest.mock("./lib/session");
-jest.spyOn(session, "verifySession");
+jest.spyOn(session, "verifyActiveSession");
 jest.mock("next/headers");
 jest.mock("next/server", () => {
     const original = jest.requireActual("next/server");
@@ -47,13 +47,15 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue({ value: "cookie" }),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue({
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue({
             user: "test",
             contract: { contract_signed: true }
         });
 
-        const req = getMockReq("/dashboard");
+        const req = getMockReq("/main/campaign");
         const res = await proxy(req);
+
+        expect(session.verifyActiveSession).toHaveBeenCalledWith("cookie");
 
         expect(NextResponse.next).toHaveBeenCalled();
         expect(res).toEqual({ type: "next" });
@@ -63,7 +65,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(''),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/main/campaign");
         const res = await proxy(req);
@@ -78,7 +80,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue({ value: "cookie" }),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue({
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue({
             user: "test",
             contract: { contract_signed: true }
         });
@@ -99,7 +101,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/login");
         const res = await proxy(req);
@@ -112,7 +114,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/public");
         const res = await proxy(req);
@@ -125,7 +127,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue({ value: "cookie" }),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue({
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue({
             user: "test",
             contract: { contract_signed: false }
         });
@@ -142,7 +144,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue({ value: "cookie" }),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue({
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue({
             user: "test",
             contract: { contract_signed: false }
         });
@@ -167,7 +169,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/auth/login", { method: "POST" });
         await proxy(req);
@@ -179,7 +181,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/auth/login", { method: "POST", origin: "http://localhost:3000" });
         const res = await proxy(req);
@@ -192,7 +194,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/user/getUserData", { method: "GET" });
         await proxy(req);
@@ -204,7 +206,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/session/deleteSession", {
             method: "POST",
@@ -221,7 +223,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/session/deleteSession", {
             method: "POST",
@@ -238,7 +240,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/session/deleteSession", {
             method: "POST",
@@ -255,7 +257,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/session/deleteSession", {
             method: "POST",
@@ -272,7 +274,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/session/deleteSession", {
             method: "POST",
@@ -288,7 +290,7 @@ describe("proxy", () => {
         (cookies as jest.Mock).mockReturnValue({
             get: jest.fn().mockReturnValue(undefined),
         });
-        (session.verifySession as jest.Mock).mockResolvedValue(null);
+        (session.verifyActiveSession as jest.Mock).mockResolvedValue(null);
 
         const req = getMockReq("/api/session/deleteSession", {
             method: "POST",

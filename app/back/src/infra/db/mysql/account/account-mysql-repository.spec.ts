@@ -28,16 +28,24 @@ describe('Account Mysql Repository', () => {
     expect(account.password).toBe('any_password')
   })
 
-  test('Should update the password on changePassword success', async () => {
+  test('Should revoke the stored token on changePassword and block a login verified with the old hash', async () => {
     const us = await insertOne(testConnection, 'Users', {
       name: 'token_name',
       email: 'token_mail33@email.com',
       password: 'token_password',
+      cpfcnpj: '',
+      phone: '',
+      access_token: 'old_token',
       user_type: 'any_role'
     })
-    await sut.changePassword(us.insertId, 'hashed_pass')
+
+    await expect(sut.changePassword(us.insertId, 'token_password', 'hashed_pass')).resolves.toBe(true)
+    await expect(sut.changePassword(us.insertId, 'token_password', 'other_hash')).resolves.toBe(false)
+    await expect(sut.updateAccessTokenIfPasswordMatches(us.insertId, 'stale_login_token', 'token_password')).resolves.toBe(false)
+
     const updatedAccount = await getOne(testConnection, 'Users', 'email', 'token_mail33@email.com')
     expect(updatedAccount[0].password).toBe('hashed_pass')
+    expect(updatedAccount[0].access_token).toBeNull()
   })
 
   test('Should return an account on loadByEmail success', async () => {
