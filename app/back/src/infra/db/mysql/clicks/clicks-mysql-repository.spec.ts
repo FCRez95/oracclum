@@ -70,7 +70,7 @@ describe('Clicks Mysql Repository', () => {
 			revenue: 10.0
 
     })
-    const campaignOptimizationData = await sut.load(0, undefined, 3000)
+    const campaignOptimizationData = await sut.load(0, campaign.insertId, 3000)
 		expect(campaignOptimizationData).toBeTruthy()
     expect(campaignOptimizationData.revenue).toBe(10)
 		expect(campaignOptimizationData.checkout).toBe(1)

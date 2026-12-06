@@ -19,7 +19,10 @@ const makeFakeCampaign = () => ({
   total_sales: 0,
   revenue: 0,
   expenses: 0,
-  click_auth: 'any_token'
+  click_auth: 'any_token',
+  conversion_name: '',
+  checkout_provider: '',
+  external_id: '1'
 })
 
 
@@ -165,43 +168,29 @@ describe('DbLoadAllAdsSummary usecase', () => {
       await expect(promise).rejects.toThrow()
     })
 
-    test('Should return null if LoadCampaignRepository returns null', async () => {
+    test('Should return an empty list when the campaign is unavailable', async () => {
       const { sut, loadCampaignRepositoryStub } = makeSut()
       jest.spyOn(loadCampaignRepositoryStub, 'loadCampaign').mockReturnValueOnce(new Promise(resolve => resolve(null)))
       const adsSummary = await sut.loadAll(1,1,1)
-      expect(adsSummary).toBeNull()
+      expect(adsSummary).toEqual([])
     })
   })
 
-  describe('GetIdCampaignTaboolaRepository', () => {
-    test('Should call GetIdCampaignTaboolaRepository with correct values', async () => {
-      const { sut, getIdCampaignTaboolaRepositoryStub } = makeSut()
-      const loadCampaignsSpy = jest.spyOn(getIdCampaignTaboolaRepositoryStub, 'getTaboolaId')
-      await sut.loadAll(1, 2, 1)
-      expect(loadCampaignsSpy).toHaveBeenCalledWith(2)
+  test('Should return an empty list when the owned campaign has no Taboola ID', async () => {
+    const { sut, loadCampaignRepositoryStub } = makeSut()
+    jest.spyOn(loadCampaignRepositoryStub, 'loadCampaign').mockResolvedValueOnce({
+      ...makeFakeCampaign(),
+      external_id: undefined
     })
-
-    test('Should throw if GetIdCampaignTaboolaRepository throws', async () => {
-      const { sut, getIdCampaignTaboolaRepositoryStub } = makeSut()
-      jest.spyOn(getIdCampaignTaboolaRepositoryStub, 'getTaboolaId').mockReturnValueOnce(new Promise((resolve, reject) => reject(new Error())))
-      const promise = sut.loadAll(1,2,1)
-      await expect(promise).rejects.toThrow()
-    })
-
-    test('Should return campaign with zeroed summary data if GetIdCampaignTaboolaRepository returns null', async () => {
-      const { sut, getIdCampaignTaboolaRepositoryStub } = makeSut()
-      jest.spyOn(getIdCampaignTaboolaRepositoryStub, 'getTaboolaId').mockReturnValueOnce(new Promise(resolve => resolve(null)))
-      const campaign = await sut.loadAll(1,2,1)
-      expect(campaign).toStrictEqual([])
-    })
+    expect(await sut.loadAll(1, 2, 1)).toEqual([])
   })
 
   describe('LoadOptimizationDataRepository', () => {
-    test('Should call LoadOptimizationDataRepository with correct values', async () => {
+    test('Should pass the owned campaign ID to the ad aggregates', async () => {
       const { sut, loadOptimizationDataRepositoryStub } = makeSut()
       const loadSpy = jest.spyOn(loadOptimizationDataRepositoryStub, 'loadAdsSummariesByIds')
       await sut.loadAll(1,1,1)
-      expect(loadSpy).toHaveBeenCalledWith(1, [makeFakeAds().id_ads_taboola])
+      expect(loadSpy).toHaveBeenCalledWith(1, makeFakeCampaign().id, [makeFakeAds().id_ads_taboola])
     })
 
     test('Should throw if LoadAllAdsRepository throws', async () => {

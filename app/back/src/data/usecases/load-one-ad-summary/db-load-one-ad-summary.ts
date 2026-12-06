@@ -23,12 +23,13 @@ export class DbLoadOneAdSummary implements LoadOneAdSummary {
     this.getExternalAdInfo = getExternalAdInfo;
   }
 
-  private async getTaboolaId(idUser: number, id_campaign: number): Promise<number | null> {
+  private async getTaboolaCampaign(idUser: number, id_campaign: number): Promise<{ campaignId: number; taboolaId: number } | null> {
     const campaign = await this.loadCampaignRepository.loadCampaign(id_campaign);
     if (!campaign || campaign.id_user !== idUser) {
       return null;
     }
-    return Number(campaign.external_id);
+    const taboolaId = Number(campaign.external_id);
+    return taboolaId ? { campaignId: campaign.id, taboolaId } : null;
   }
 
   private buildOptimizationData(internalData: InternalOptimizationData, externalData: ExternalAdInfo | null): OptimizationData {
@@ -71,12 +72,12 @@ export class DbLoadOneAdSummary implements LoadOneAdSummary {
     id_ads_taboola: number,
     days: number
   ): Promise<OptimizationData> {
-    const idTaboola = await this.getTaboolaId(idUser, id_campaign);
-    if (!idTaboola) return null;
+    const campaign = await this.getTaboolaCampaign(idUser, id_campaign);
+    if (!campaign) return null;
 
     const [internal_summary_ad, external_data] = await Promise.all([
-      this.loadAdsSummaryByClicks.load(days, undefined, id_ads_taboola),
-      this.getExternalAdInfo.getExternalAdInfo(idUser, idTaboola, id_ads_taboola, days)
+      this.loadAdsSummaryByClicks.load(days, campaign.campaignId, id_ads_taboola),
+      this.getExternalAdInfo.getExternalAdInfo(idUser, campaign.taboolaId, id_ads_taboola, days)
     ]);
 
     return this.buildOptimizationData(internal_summary_ad, external_data);
@@ -88,12 +89,12 @@ export class DbLoadOneAdSummary implements LoadOneAdSummary {
     id_ads_taboola: number,
     dateRange: { startDate: string; endDate: string }
   ): Promise<OptimizationData> {
-    const idTaboola = await this.getTaboolaId(idUser, id_campaign);
-    if (!idTaboola) return null;
+    const campaign = await this.getTaboolaCampaign(idUser, id_campaign);
+    if (!campaign) return null;
 
     const [internal_summary_ad, external_data] = await Promise.all([
-      this.loadAdsSummaryByClicks.loadByDateRange(dateRange, undefined, id_ads_taboola),
-      this.getExternalAdInfo.getExternalAdInfoByDateRange(idUser, idTaboola, id_ads_taboola, dateRange)
+      this.loadAdsSummaryByClicks.loadByDateRange(dateRange, campaign.campaignId, id_ads_taboola),
+      this.getExternalAdInfo.getExternalAdInfoByDateRange(idUser, campaign.taboolaId, id_ads_taboola, dateRange)
     ]);
 
     return this.buildOptimizationData(internal_summary_ad, external_data);

@@ -1,6 +1,6 @@
 import { LoadMetaClickById } from "../../../domain/usecases/clicks/load-meta-click-by-id"
 import { NotFoundError } from "../../errors"
-import { badRequest, ok } from "../../helpers/http-helper"
+import { badRequest, notFound, ok } from "../../helpers/http-helper"
 import { HttpRequest } from "../../protocols"
 import { LoadMetaClickByIdController } from "./load-meta-click-by-id-controller"
 
@@ -30,6 +30,7 @@ const makeLoadMetaClickById = (): LoadMetaClickById => {
 }
 
 const makeFakeRequest = (): HttpRequest => ({
+  body: { idUser: 1 },
   params: {
     id_click: 'any_click'
   }
@@ -59,22 +60,22 @@ describe('LoadMetaClickByIdController', () => {
     expect(httpResponse).toEqual(badRequest(new Error('Missing param: id_click')))
   })
 
-  test('Should call use case with correct click id', async () => {
+  test('Should call use case with the click and authenticated user IDs', async () => {
     const { sut, loadMetaClickByIdStub } = makeSut()
     const loadSpy = jest.spyOn(loadMetaClickByIdStub, 'load')
 
     await sut.handle(makeFakeRequest())
 
-    expect(loadSpy).toHaveBeenCalledWith('any_click')
+    expect(loadSpy).toHaveBeenCalledWith('any_click', 1)
   })
 
-  test('Should return 400 when click is not found', async () => {
+  test('Should return 404 when click is not found', async () => {
     const { sut, loadMetaClickByIdStub } = makeSut()
     jest.spyOn(loadMetaClickByIdStub, 'load').mockResolvedValueOnce(null)
 
     const httpResponse = await sut.handle(makeFakeRequest())
 
-    expect(httpResponse).toEqual(badRequest(new NotFoundError('Click')))
+    expect(httpResponse).toEqual(notFound(new NotFoundError('Click')))
   })
 
   test('Should return 200 on success', async () => {

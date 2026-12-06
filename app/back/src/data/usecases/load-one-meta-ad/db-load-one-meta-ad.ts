@@ -47,7 +47,7 @@ export class DbLoadOneMetaAd implements LoadOneMetaAd {
     if (!campaign || campaign.id_user !== idUser) return null
 
     const [internalData, externalData] = await Promise.all([
-      this.loadAdOptimizationDataRepository.loadAdOptData(id_ad_meta, days),
+      this.loadAdOptimizationDataRepository.loadAdOptData(campaign.id, id_ad_meta, days),
       this.getMetaAdInfo.getMetaAdInfo(idUser, id_ad_meta, days)
     ])
 
@@ -59,7 +59,7 @@ export class DbLoadOneMetaAd implements LoadOneMetaAd {
     if (!campaign || campaign.id_user !== idUser) return null
 
     const [internalData, externalData] = await Promise.all([
-      this.loadAdOptimizationDataRepository.loadAdOptDataByDateRange(id_ad_meta, dateRange),
+      this.loadAdOptimizationDataRepository.loadAdOptDataByDateRange(campaign.id, id_ad_meta, dateRange),
       this.getMetaAdInfo.getMetaAdInfoByDateRange(idUser, id_ad_meta, dateRange)
     ])
 

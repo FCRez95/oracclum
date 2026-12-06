@@ -9,7 +9,7 @@ export class DbLoadMetaClickById implements LoadMetaClickById {
     this.loadMetaClickByIdRepository = loadMetaClickByIdRepository
   }
 
-  async load (idClick: string): Promise<MetaClickModel | null> {
-    return await this.loadMetaClickByIdRepository.loadByIdClick(idClick)
+  async load (idClick: string, idUser: number): Promise<MetaClickModel | null> {
+    return this.loadMetaClickByIdRepository.loadByIdClick(idClick, idUser)
   }
 }

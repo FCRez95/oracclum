@@ -9,8 +9,7 @@ export class DbLoadClickById implements LoadClickById {
     this.loadClickByIdRepository = loadClickByIdRepository
   }
 
-  async load (idClick: string): Promise<ClickModel | null> {
-    const click = await this.loadClickByIdRepository.loadByIdClick(idClick)
-    return click
+  async load (idClick: string, idUser: number): Promise<ClickModel | null> {
+    return this.loadClickByIdRepository.loadByIdClick(idClick, idUser)
   }
 }

@@ -43,19 +43,19 @@ const makeSut = (): SutTypes => {
 }
 
 describe('DbLoadMetaClickById', () => {
-  test('Should call repository with correct click id', async () => {
+  test('Should pass the click and authenticated user IDs to the repository', async () => {
     const { sut, loadMetaClickByIdRepositoryStub } = makeSut()
     const loadSpy = jest.spyOn(loadMetaClickByIdRepositoryStub, 'loadByIdClick')
 
-    await sut.load('any_click')
+    await sut.load('any_click', 1)
 
-    expect(loadSpy).toHaveBeenCalledWith('any_click')
+    expect(loadSpy).toHaveBeenCalledWith('any_click', 1)
   })
 
   test('Should return meta click on success', async () => {
     const { sut } = makeSut()
 
-    const click = await sut.load('any_click')
+    const click = await sut.load('any_click', 1)
 
     expect(click).toBeTruthy()
     expect(click.id_click).toBe('any_click')
@@ -66,6 +66,6 @@ describe('DbLoadMetaClickById', () => {
     const { sut, loadMetaClickByIdRepositoryStub } = makeSut()
     jest.spyOn(loadMetaClickByIdRepositoryStub, 'loadByIdClick').mockRejectedValueOnce(new Error('db error'))
 
-    await expect(sut.load('any_click')).rejects.toThrow('db error')
+    await expect(sut.load('any_click', 1)).rejects.toThrow('db error')
   })
 })

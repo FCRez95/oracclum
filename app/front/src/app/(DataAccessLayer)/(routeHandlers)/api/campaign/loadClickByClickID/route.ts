@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
         const responseBody = await backendResponse.text();
 
         if (!backendResponse.ok) {
-            if (backendResponse.status === 400) {
+            if (backendResponse.status === 400 || backendResponse.status === 404) {
                 console.error("Backend click not ready:", backendResponse.status, responseBody);
                 return upstreamErrorResponse(
                     'Click still not generated on backend. User hasn`t clicked on link or possible click digestor error.',
