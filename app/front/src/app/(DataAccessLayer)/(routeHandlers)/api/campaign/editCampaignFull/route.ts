@@ -8,7 +8,6 @@ import { upstreamErrorResponse } from "@/app/(DataAccessLayer)/(routeHandlers)/a
 interface SessionPayload {
   userData?: {
     access_token?: string;
-    id?: number;
   };
 }
 
@@ -21,9 +20,8 @@ export async function POST(request: Request) {
 
   const payload = (await verifySession(session)) as SessionPayload | null;
   const accessToken = payload?.userData?.access_token;
-  const idUser = payload?.userData?.id;
 
-  if (!accessToken || !idUser) {
+  if (!accessToken) {
     return NextResponse.json(
       { message: "Invalid user data in session." },
       { status: 401 }
@@ -40,7 +38,7 @@ export async function POST(request: Request) {
         "Content-Type": "application/json",
         "x-access-token": String(accessToken),
       },
-      body: JSON.stringify({ ...body, id_user: idUser }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
 

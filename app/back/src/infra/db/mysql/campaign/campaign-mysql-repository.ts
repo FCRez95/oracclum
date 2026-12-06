@@ -1,7 +1,7 @@
 import { CampaignModel } from '../../../../domain/models/campaign'
-import { deleteById, getOne, insertOne, runQuery, updateById } from '../mysql-helper'
+import { deleteById, getOne, insertOne, runQuery } from '../mysql-helper'
 import { mapCreatedCampaign } from './campaign-mysql-repository-helper'
-import { Pool } from 'mysql2'
+import { Pool, ResultSetHeader } from 'mysql2'
 import { AddCampaignRepository } from '../../../../data/usecases/add-campaign/db-add-campaign-protocols'
 import { LoadUserCampaignsRepository } from '../../../../data/protocols/db/campaign/load-user-campaigns-repository'
 import { LoadCampaignRepository } from '../../../../data/protocols/db/campaign/load-campaign'
@@ -51,21 +51,33 @@ export class CampaignMySqlRepository implements AddCampaignRepository, LoadUserC
     return await runQuery(this.connectionPool, 'SELECT * FROM campaigns WHERE id_user = ?', [idUser])
   }
 
-  async editCampaign(id: number, data: EditCampaignData): Promise<any> {
-    try {
-      const query = `UPDATE campaigns SET name=?, link=?, ad_provider=?, conversion_name=?, checkout_provider=?, external_id=?, sub_account=? WHERE id=?`
-      return await runQuery(this.connectionPool, query, [data.name, data.link, data.ad_provider, data.conversion_name, data.checkout_provider, data.external_id, data.sub_account ?? null, id])
-    } catch (err) {
-      throw err
-    }
+  async editCampaign(id: number, ownerId: number, data: EditCampaignData): Promise<boolean> {
+    const [result] = await this.connectionPool.promise().execute<ResultSetHeader>(
+      `UPDATE campaigns
+       SET name = ?, link = ?, ad_provider = ?, conversion_name = ?,
+           checkout_provider = ?, external_id = ?, sub_account = ?
+       WHERE id = ? AND id_user = ?`,
+      [
+        data.name,
+        data.link,
+        data.ad_provider,
+        data.conversion_name ?? null,
+        data.checkout_provider ?? null,
+        data.external_id ?? null,
+        data.sub_account ?? null,
+        id,
+        ownerId
+      ]
+    )
+    return result.affectedRows > 0
   }
-  async editCampaignLink(id: number, new_link: string): Promise<any> {
 
-    try {
-      return await updateById(this.connectionPool, 'campaigns', 'link', id, new_link)
-    } catch (err) {
-      throw err
-    }
+  async editCampaignLink(id: number, ownerId: number, link: string): Promise<boolean> {
+    const [result] = await this.connectionPool.promise().execute<ResultSetHeader>(
+      'UPDATE campaigns SET link = ? WHERE id = ? AND id_user = ?',
+      [link, id, ownerId]
+    )
+    return result.affectedRows > 0
   }
 
   async updateExternalIds(updates: Array<{ id_campaign: number; external_id: string | number }>): Promise<void> {

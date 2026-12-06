@@ -1,5 +1,6 @@
 import { EditCampaign } from "../../../domain/usecases/campaign/edit-campaign";
-import { badRequest, serverError, ok } from "../../helpers/http-helper";
+import { NotFoundError } from "../../errors";
+import { badRequest, notFound, serverError, ok } from "../../helpers/http-helper";
 import { Controller, HttpRequest, HttpResponse, Validation } from "./edit-campaign-controller-protocols";
 
 
@@ -13,15 +14,22 @@ export class EditCampaignController implements Controller {
         this.validation = validation
     }
 
-    async handle(httpRequest: HttpRequest): Promise<any> {
+    async handle(httpRequest: HttpRequest): Promise<HttpResponse> {
         try {
             const error = this.validation.validate(httpRequest.body)
             if (error) {
                 return badRequest(error)
             }
 
-            const { idCampaign, name, link, ad_provider, sub_account, conversion_name, checkout_provider, external_id, id_user } = httpRequest.body
-            const editedCampaign = await this.editCampaign.edit(idCampaign, { name, link, ad_provider, conversion_name, checkout_provider, external_id, sub_account }, id_user)
+            const {
+                idCampaign, idUser, name, link, ad_provider, conversion_name, checkout_provider, external_id, sub_account
+            } = httpRequest.body
+            const editedCampaign = await this.editCampaign.edit(
+                idCampaign,
+                { name, link, ad_provider, conversion_name, checkout_provider, external_id, sub_account },
+                idUser
+            )
+            if (!editedCampaign) return notFound(new NotFoundError('Campaign'))
 
             return ok({ ...editedCampaign })
 

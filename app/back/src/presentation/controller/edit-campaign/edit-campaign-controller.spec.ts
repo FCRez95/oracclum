@@ -1,8 +1,8 @@
 /* eslint-disable no-undef */
-import { ok, badRequest } from '../../helpers/http-helper'
+import { ok, badRequest, notFound } from '../../helpers/http-helper'
 import { EditCampaignController } from './edit-campaign-controller'
 import { HttpRequest, EditCampaign, EditCampaignData, CampaignModel, Validation } from './edit-campaign-controller-protocols'
-import { MissingParamError } from '../../errors'
+import { MissingParamError, NotFoundError } from '../../errors'
 
 
 const makeEditCampaign = (): EditCampaign => {
@@ -47,7 +47,8 @@ const makeFakeRequest = (): HttpRequest => ({
         checkout_provider: "new_checkout",
         external_id: "new_ext_id",
         sub_account: "new_sub",
-        id_user: 1,
+        idUser: 1,
+        id_user: 99,
     }
 })
 
@@ -69,7 +70,7 @@ const makeSut = (): SutTypes => {
 }
 
 describe('Edit Campaign Controller', () => {
-    test('Should call EditCampaign with correct values', async () => {
+    test('Should pass the authenticated user to EditCampaign', async () => {
         const { sut, editCampaignStub } = makeSut()
         const authSpy = jest.spyOn(editCampaignStub, 'edit')
         await sut.handle(makeFakeRequest())
@@ -107,6 +108,12 @@ describe('Edit Campaign Controller', () => {
         const { sut } = makeSut()
         const httpResponse = await sut.handle(makeFakeRequest())
         expect(httpResponse).toEqual(ok(makeFakeCampaign()))
+    })
+    test('Should return 404 when the campaign is unavailable to the caller', async () => {
+        const { sut, editCampaignStub } = makeSut()
+        jest.spyOn(editCampaignStub, 'edit').mockResolvedValueOnce(null)
+        const httpResponse = await sut.handle(makeFakeRequest())
+        expect(httpResponse).toEqual(notFound(new NotFoundError('Campaign')))
     })
     test('Should return 500 if EditCampaign throws', async () => {
         const { sut, editCampaignStub } = makeSut()
