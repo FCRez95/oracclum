@@ -1,307 +1,152 @@
 "use server";
 
 import { getSessionData } from "@/app/(DataAccessLayer)/(appServices)/calls/getSession/callGetSessionData";
-import { addTaboolaInfoInternal } from "@/app/(DataAccessLayer)/(appServices)/calls/taboola/callAddTaboolaInfo";
-import { ChangeTaboolaState } from "./components/taboolaIntegration";
-import { createSession } from "@/app/(DataAccessLayer)/(appServices)/calls/createSession/callCreateSession";
-import { cookies } from "next/headers";
-import { CallerWrapper } from "@/utils/CallerWrapper";
-import { InternalURL } from "@/utils/apiRouter";
-import { META_OAUTH_TOKEN_COOKIE } from "@/lib/metaOauth";
-import { metaApiVersion } from "@/config/appConfig";
-import {
-  isAnyDemoSession,
-  isBackendDemoSession,
-  isFrontendMockDemoSession,
-} from "@/demo/demoMode";
-import {
-  getDemoMetaAdAccounts,
-  getDemoMetaCampaigns,
-} from "@/demo/demoData";
+import { backendIntegration, internalIntegration } from "@/lib/integration-api";
+import { getMetaCredential, metaGraphRequest } from "@/lib/meta-credentials";
+import { isAnyDemoSession, isFrontendMockDemoSession } from "@/demo/demoMode";
+import { getDemoMetaAdAccounts, getDemoMetaCampaigns } from "@/demo/demoData";
+import type { ChangeTaboolaState } from "./components/taboolaIntegration";
 
-async function clearSessionOnForbidden(status: number) {
-  if (status === 403) {
-    (await cookies()).delete("session");
-  }
+type MetaAccount = { id: string; account_id: string; name: string };
+
+async function loadPendingMetaAuthorization(sessionToken: string): Promise<{ id: string; accessToken: string } | null> {
+  const response = await internalIntegration("meta/pending", sessionToken);
+  if (!response.ok) return null;
+  return response.json();
 }
 
-export async function getAccountSession() {
+async function listMetaAdAccounts(accessToken: string): Promise<MetaAccount[]> {
+  const response = await metaGraphRequest("me/adaccounts?fields=account_id,name", accessToken);
+  if (!response.ok) throw new Error("Unable to load Meta ad accounts");
+  const { data } = await response.json();
+  if (!Array.isArray(data)) return [];
+  return data.flatMap(({ id, account_id, name }) =>
+    typeof account_id === "string" && /^\d+$/.test(account_id) && typeof name === "string"
+      ? [{ id: String(id), account_id, name }]
+      : []
+  );
+}
+
+export async function getTaboolaStatus() {
   const session = await getSessionData();
-  if (!session) {
-    return { success: false, session: null };
+  if (!session) return { success: false, connected: false };
+  if (isAnyDemoSession(session)) return { success: true, connected: true };
+
+  try {
+    const response = await backendIntegration("load-taboola-info", session.accessToken);
+    if (!response.ok) return { success: false, connected: false };
+    const data = await response.json();
+    return { success: true, connected: data.connected === true };
+  } catch {
+    return { success: false, connected: false };
+  }
+}
+
+export async function changeTaboolaData(_previous: ChangeTaboolaState, formData: FormData): Promise<ChangeTaboolaState> {
+  const session = await getSessionData();
+  if (!session) return { success: false, message: "Usuário não autenticado." };
+  if (isFrontendMockDemoSession(session)) return { success: true, message: "Dados da Taboola atualizados no modo demo." };
+
+  try {
+    const response = await backendIntegration("add-taboola-info", session.accessToken, {
+      method: "POST",
+      body: {
+        accountId: formData.get("accountId"),
+        clientId: formData.get("clientId"),
+        clientSecret: formData.get("clientSecret"),
+      },
+    });
+    if (response.ok) return { success: true, message: "Dados da Taboola atualizados com sucesso!" };
+    if (response.status === 403) return { success: false, message: "Conta Taboola indisponível para este usuário." };
+  } catch {
+    return { success: false, message: "Erro ao atualizar dados da Taboola." };
   }
 
-  return { success: true, session };
+  return { success: false, message: "Erro ao atualizar dados da Taboola." };
 }
 
-export async function consumeMetaOauthToken() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(META_OAUTH_TOKEN_COOKIE)?.value ?? null;
-  cookieStore.delete(META_OAUTH_TOKEN_COOKIE);
+export async function getMetaData() {
+  const session = await getSessionData();
+  if (!session) return { success: false, message: "Usuário não autenticado." };
+  if (isAnyDemoSession(session)) {
+    const allowedAccounts = getDemoMetaAdAccounts().map(({ account_id, name }) => ({ account_id, name }));
+    return { success: true, metaData: { connected: true, allowedAccounts } };
+  }
 
-  return {
-    success: Boolean(token),
-    token,
-    message: token ? undefined : "Token de autorizacao nao encontrado.",
-  };
-}
-
-export async function fetchMetaAdAccounts(token: string) {
   try {
-    if (token === "demo-meta-token") {
-      return {
-        success: true,
-        adAccounts: getDemoMetaAdAccounts(),
-      };
-    }
-
-    const response = await fetch(
-      `https://graph.facebook.com/${metaApiVersion}/me/adaccounts?access_token=${token}&fields=account_id,name`
-    );
+    const response = await backendIntegration("load-meta-info", session.accessToken);
+    if (!response.ok) return { success: false, message: "Erro ao buscar dados do Meta." };
     const data = await response.json();
+    const allowedAccounts: { account_id: string; name: string }[] = Array.isArray(data.allowed_accounts)
+      ? data.allowed_accounts.map(({ account_id, name }: MetaAccount) => ({ account_id, name }))
+      : [];
+    return { success: true, metaData: { connected: data.connected === true, allowedAccounts } };
+  } catch {
+    return { success: false, message: "Erro ao buscar dados do Meta." };
+  }
+}
 
-    if (!response.ok || !data.data) {
-      return {
-        success: false,
-        message: data.error?.message || "Erro ao buscar contas de anúncio.",
-        adAccounts: [],
-      };
-    }
+export async function fetchMetaAdAccounts() {
+  const session = await getSessionData();
+  if (!session) return { success: false, message: "Usuário não autenticado.", adAccounts: [] };
+  if (isAnyDemoSession(session)) return { success: true, adAccounts: getDemoMetaAdAccounts() };
 
-    return {
-      success: true,
-      adAccounts: data.data as { id: string; account_id: string; name: string }[],
-    };
-  } catch (error) {
-    console.error("[Meta] Error fetching ad accounts:", error);
+  try {
+    const pending = await loadPendingMetaAuthorization(session.accessToken);
+    if (!pending) return { success: false, message: "Autorização do Meta expirada. Conecte novamente.", adAccounts: [] };
+    return { success: true, adAccounts: await listMetaAdAccounts(pending.accessToken) };
+  } catch {
     return { success: false, message: "Erro ao buscar contas de anúncio.", adAccounts: [] };
   }
 }
 
-export async function fetchMetaCampaigns(token: string, adAccountId: string) {
+export async function saveMetaToken(accountId: string) {
+  const session = await getSessionData();
+  if (!session) return { success: false, message: "Usuário não autenticado." };
+  if (isAnyDemoSession(session)) return { success: true, message: "Dados do Meta salvos no modo demo." };
+
   try {
-    if (token === "demo-meta-token") {
-      return {
-        success: true,
-        campaigns: getDemoMetaCampaigns(),
-      };
-    }
+    const pending = await loadPendingMetaAuthorization(session.accessToken);
+    if (!pending) return { success: false, message: "Autorização do Meta expirada. Conecte novamente." };
+    const accounts = await listMetaAdAccounts(pending.accessToken);
+    const account = accounts.find(({ account_id }) => account_id === accountId);
+    if (!account) return { success: false, message: "Conta de anúncio indisponível." };
 
-    const response = await fetch(
-      `https://graph.facebook.com/${metaApiVersion}/act_${adAccountId}/campaigns?access_token=${token}&fields=id,name`
-    );
-    const data = await response.json();
-
-    if (!response.ok || !data.data) {
-      return {
-        success: false,
-        message: data.error?.message || "Erro ao buscar campanhas.",
-        campaigns: [],
-      };
-    }
-
-    return {
-      success: true,
-      campaigns: data.data as { id: string; name: string }[],
-    };
-  } catch (error) {
-    console.error("[Meta] Error fetching campaigns:", error);
-    return { success: false, message: "Erro ao buscar campanhas.", campaigns: [] };
-  }
-}
-
-export async function getMetaData() {
-  const { success, session } = await getAccountSession();
-
-  const sessionMetaData = typeof session?.metaData === "string"
-  ? JSON.parse(session?.metaData)
-  : session?.metaData;
-
-  const sessionUserData = typeof session?.userData === "string"
-  ? JSON.parse(session?.userData)
-  : session?.userData;
-
-  if (!success || !session?.accessToken)
-    return { success: false, message: "Usuário não autenticado." };
-
-  let metaData = { metaAdsToken: "", allowedAccounts: [] as { account_id: string; name: string }[] };
-
-  if (sessionMetaData) {
-    try {
-      if (sessionMetaData.access_token) {
-        metaData = {
-          metaAdsToken: sessionMetaData.access_token,
-          allowedAccounts: sessionMetaData.allowed_accounts || [],
-        };
-      }
-    } catch (err) {
-      console.error("[Meta] Error parsing session metaData:", err);
-    }
-  }
-
-  if (!metaData.metaAdsToken) {
-    try {
-      const baseUrl = InternalURL
-      const response = await fetch(`${baseUrl}meta/getMetaData`, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${session.accessToken}` },
-      });
-
-      if (response.ok) {
-        const backendData = await response.json();
-        if (backendData.data?.meta_access_token) {
-          metaData = {
-            metaAdsToken: backendData.data.meta_access_token,
-            allowedAccounts: backendData.data.allowed_accounts || [],
-          };
-
-          (await cookies()).delete("session");
-          const metaDataString = JSON.stringify({
-            access_token: backendData.data.meta_access_token,
-            allowed_accounts: backendData.data.allowed_accounts || [],
-          });
-          const userData = session.userData || "{}";
-          const taboolaData = session.taboolaData || "{}";
-          const contract = session.contract ?? {
-            id_user: sessionUserData.id,
-            contract_signed: false,
-            signed_at: null,
-          };
-          await createSession(session.accessToken, userData, taboolaData, contract, metaDataString, session.demoMode);
-        }
-      }
-    } catch (err) {
-      console.warn("[Meta] Error fetching meta data from backend:", err);
-    }
-  }
-
-  return { success: true, metaData };
-}
-
-
-export async function changeTaboolaData(
-  _prevState: ChangeTaboolaState,
-  formData: FormData
-): Promise<ChangeTaboolaState> {
-  const { success, session } = await CallerWrapper(getAccountSession());
-  if (!success || !session?.accessToken)
-    return { success: false, message: "Usuário não autenticado." };
-
-  if (isFrontendMockDemoSession(session)) {
-    return {
-      success: true,
-      message: "Dados da Taboola atualizados no modo demo.",
-    };
-  }
-
-  const clientId = formData.get("clientId") as string;
-  const clientSecret = formData.get("clientSecret") as string;
-  const accountId = formData.get("accountId") as string;
-
-  const taboolaInfo = {
-    account_id: accountId,
-    client_id: clientId,
-    client_secret: clientSecret,
-  };
-
-  const response = await addTaboolaInfoInternal(session.accessToken, taboolaInfo);
-
-  if (response.success) {
-    try {
-      (await cookies()).delete("session");
-
-      const updatedTaboolaData = JSON.stringify({
-        access_token: response.tb_access_token,
-        account_id: accountId,
-        client_id: clientId,
-        client_secret: clientSecret,
-      });
-      const userData = JSON.stringify(session.userData ?? {});
-      const contract = session.contract ?? {
-        id_user: JSON.parse(session.userData)?.id,
-        contract_signed: false,
-        signed_at: null,
-      };
-      await createSession(session.accessToken, userData, updatedTaboolaData, contract, undefined, session.demoMode);
-
-      return {
-        success: true,
-        message: "Dados da Taboola atualizados com sucesso!",
-      };
-    } catch (err) {
-      console.error("[Taboola] Failed to refresh session after update:", err);
-      return {
-        success: true,
-        message:
-          "As informações da Taboola foram atualizadas com sucesso, mas será necessário atualizar a página para aplicar as mudanças.",
-      };
-    }
-  }
-
-  await clearSessionOnForbidden(response.status ?? 0);
-
-  return { success: false, message: response.message || "Erro ao atualizar dados da Taboola." };
-}
-
-export async function saveMetaToken(
-  token: string,
-  allowedAccounts: { account_id: string; name: string }[]
-) {
-  const { success, session } = await CallerWrapper(getAccountSession());
-  if (!success || !session?.accessToken)
-    return { success: false, message: "Usuário não autenticado." };
-
-  if (isFrontendMockDemoSession(session)) {
-    return { success: true, message: "Dados do Meta salvos no modo demo." };
-  }
-
-  const userId = session.contract?.id_user;
-  if (!userId) {
-    return { success: false, message: "ID do usuário não encontrado." };
-  }
-  try {
-    const baseUrl = InternalURL
-    const response = await fetch(`${baseUrl}meta/addMetaInfo`, {
+    const response = await internalIntegration("meta/connect", session.accessToken, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({
-        metaAccessToken: token,
-        allowedAccounts: allowedAccounts,
-      }),
+      body: { pendingId: pending.id, account: { account_id: account.account_id, name: account.name } },
     });
-
-    const data = await response.json();
-
-    if (!response.ok || !data.success) {
-      await clearSessionOnForbidden(response.status);
-      return {
-        success: false,
-        message: data.message || "Erro ao salvar dados do Meta.",
-      };
-    }
-
-    (await cookies()).delete("session");
-    const metaData = JSON.stringify({
-      access_token: token,
-      allowed_accounts: allowedAccounts,
-    });
-    const userData = session.userData || "{}";
-    const taboolaData = session.taboolaData || "{}";
-    const contract = session.contract ?? {
-      id_user: userId,
-      contract_signed: false,
-      signed_at: null,
-    };
-    await createSession(session.accessToken, userData, taboolaData, contract, metaData, session.demoMode);
-
-    return { success: true, message: "Dados do Meta salvos com sucesso!" };
-  } catch (err) {
-    console.error("[Meta] Failed to save token:", err);
+    if (response.ok) return { success: true, message: "Dados do Meta salvos com sucesso!" };
+    if (response.status === 409) return { success: false, message: "Conta de anúncio indisponível ou autorização expirada." };
+  } catch {
     return { success: false, message: "Erro ao salvar dados do Meta." };
   }
+
+  return { success: false, message: "Erro ao salvar dados do Meta." };
+}
+
+export async function fetchMetaCampaigns(adAccountId: string) {
+  const session = await getSessionData();
+  if (!session) return { success: false, message: "Usuário não autenticado.", campaigns: [] };
+  if (isAnyDemoSession(session)) return { success: true, campaigns: getDemoMetaCampaigns() };
+
+  try {
+    const credential = await getMetaCredential(session.accessToken);
+    if (credential && /^\d+$/.test(adAccountId) && credential.accountIds.includes(adAccountId)) {
+      const response = await metaGraphRequest("act_" + adAccountId + "/campaigns?fields=id,name", credential.accessToken);
+      if (response.ok) {
+        const { data } = await response.json();
+        const campaigns: { id: string; name: string }[] = Array.isArray(data)
+          ? data.map(({ id, name }) => ({ id: String(id), name }))
+          : [];
+        return { success: true, campaigns };
+      }
+    }
+  } catch {
+    return { success: false, message: "Erro ao buscar campanhas.", campaigns: [] };
+  }
+
+  return { success: false, message: "Erro ao buscar campanhas.", campaigns: [] };
 }
 
 export async function checkMetaTokenExpiration(): Promise<{
@@ -310,98 +155,40 @@ export async function checkMetaTokenExpiration(): Promise<{
   daysUntilExpiry?: number;
   isExpired?: boolean;
 }> {
-  const { success, session } = await getAccountSession();
-  if (!success || !session?.accessToken)
-    return { connected: false, needsRenewal: false };
+  const session = await getSessionData();
+  if (!session) return { connected: false, needsRenewal: false };
+  if (isAnyDemoSession(session)) return { connected: true, needsRenewal: false, daysUntilExpiry: 365, isExpired: false };
 
-  if (isAnyDemoSession(session)) {
-    return { connected: true, needsRenewal: false, daysUntilExpiry: 365, isExpired: false };
-  }
-
-  const metaData = typeof session.metaData === "string"
-    ? JSON.parse(session.metaData)
-    : session.metaData;
-
-  if (!metaData?.access_token)
-    return { connected: false, needsRenewal: false };
+  const credential = await getMetaCredential(session.accessToken).catch(() => null);
+  if (!credential) return { connected: false, needsRenewal: false };
 
   try {
-    const response = await fetch(
-      `https://graph.facebook.com/${metaApiVersion}/debug_token?input_token=${metaData.access_token}&access_token=${metaData.access_token}`
-    );
-    const data = await response.json();
-
-    if (!data.data?.is_valid)
-      return { connected: true, needsRenewal: true, isExpired: true, daysUntilExpiry: 0 };
-
-    const expiresAt = data.data.expires_at; // unix timestamp
-    const now = Math.floor(Date.now() / 1000);
-    const daysUntilExpiry = Math.floor((expiresAt - now) / 86400);
-
-    return {
-      connected: true,
-      needsRenewal: daysUntilExpiry <= 7,
-      daysUntilExpiry,
-      isExpired: daysUntilExpiry <= 0,
-    };
+    const response = await metaGraphRequest("debug_token?input_token=" + encodeURIComponent(credential.accessToken), credential.accessToken);
+    if (!response.ok) return { connected: true, needsRenewal: false };
+    const { data } = await response.json();
+    if (!data?.is_valid) return { connected: true, needsRenewal: true, isExpired: true, daysUntilExpiry: 0 };
+    if (!data.expires_at) return { connected: true, needsRenewal: false };
+    const daysUntilExpiry = Math.floor((data.expires_at - Date.now() / 1000) / 86400);
+    return { connected: true, needsRenewal: daysUntilExpiry <= 7, daysUntilExpiry, isExpired: daysUntilExpiry <= 0 };
   } catch {
-    // If debug_token fails, don't block — skip check
     return { connected: true, needsRenewal: false };
   }
 }
 
 export async function removeMetaToken() {
-  const { success, session } = await CallerWrapper(getAccountSession());
-  if (!success || !session?.accessToken)
-    return { success: false, message: "Usuário não autenticado." };
-
-  if (isFrontendMockDemoSession(session)) {
-    return { success: true, message: "Desconectado do Facebook no modo demo." };
-  }
+  const session = await getSessionData();
+  if (!session) return { success: false, message: "Usuário não autenticado." };
+  if (isFrontendMockDemoSession(session)) return { success: true, message: "Desconectado do Facebook no modo demo." };
 
   try {
-    // Revoke token on Meta Graph API (best-effort)
-    const metaData = typeof session.metaData === "string"
-      ? JSON.parse(session.metaData)
-      : session.metaData;
-    if (metaData?.access_token && !isBackendDemoSession(session)) {
-      const revokeResponse = await fetch(
-        `https://graph.facebook.com/${metaApiVersion}/me/permissions?access_token=${metaData.access_token}`,
-        { method: "DELETE" }
-      );
-      if (!revokeResponse.ok) {
-        console.warn("[Meta] Token revocation failed:", await revokeResponse.text().catch(() => ""));
-      }
+    const credential = isAnyDemoSession(session) ? null : await getMetaCredential(session.accessToken);
+    const response = await backendIntegration("delete-meta-info", session.accessToken, { method: "POST" });
+    if (!response.ok) return { success: false, message: "Erro ao desconectar do Meta." };
+    if (credential) {
+      await metaGraphRequest("me/permissions", credential.accessToken, { method: "DELETE" }).catch(() => undefined);
     }
-
-    // Delete from backend DB
-    const baseUrl = InternalURL;
-    const deleteResponse = await fetch(`${baseUrl}meta/deleteMetaInfo`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-    });
-
-    if (!deleteResponse.ok) {
-      const deleteData = await deleteResponse.json().catch(() => ({}));
-      console.warn("[Meta] Backend delete failed:", deleteData);
-    }
-
-    // Clear session regardless of backend result
-    (await cookies()).delete("session");
-    const userData = session.userData || "{}";
-    const taboolaData = session.taboolaData || "{}";
-    const contract = session.contract ?? {
-      id_user: JSON.parse(session.userData as string)?.id,
-      contract_signed: false,
-      signed_at: null,
-    };
-    await createSession(session.accessToken, userData, taboolaData, contract, undefined, session.demoMode);
-
     return { success: true, message: "Desconectado do Facebook." };
-  } catch (err) {
-    console.error("[Meta] Failed to remove token:", err);
+  } catch {
     return { success: false, message: "Erro ao desconectar do Meta." };
   }
 }

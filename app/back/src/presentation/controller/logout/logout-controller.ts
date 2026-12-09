@@ -1,4 +1,4 @@
-import { badRequest, ok, serverError, unauthorized } from '../../helpers/http-helper'
+import { ok, serverError, unauthorized } from '../../helpers/http-helper'
 import { Controller, HttpRequest, HttpResponse, Logout } from './logout-controller-protocols'
 
 export class LogoutController implements Controller {
@@ -10,8 +10,9 @@ export class LogoutController implements Controller {
 
   async handle (httpRequest: HttpRequest): Promise<HttpResponse> {
     try {
-      const { idUser, accessToken } = httpRequest.body
-      await this.logout.logout(idUser, accessToken)
+      const accessToken = httpRequest.headers?.['x-access-token']
+      if (typeof accessToken !== 'string') return unauthorized()
+      await this.logout.logout(httpRequest.body.idUser, accessToken)
       
       return ok('Logout complete!')
     } catch (error) {

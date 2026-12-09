@@ -5,12 +5,6 @@ import { abortTimeout } from "@/app/(DataAccessLayer)/(routeHandlers)/api/abortT
 import { ExternalURL } from "@/utils/apiRouter";
 import { upstreamErrorResponse } from "@/app/(DataAccessLayer)/(routeHandlers)/api/errorResponses";
 
-interface SessionPayload {
-  userData?: {
-    access_token?: string;
-  };
-}
-
 export async function POST(request: Request) {
   const session = (await cookies()).get("session")?.value;
 
@@ -18,8 +12,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "Missing session" }, { status: 401 });
   }
 
-  const payload = (await verifySession(session)) as SessionPayload | null;
-  const accessToken = payload?.userData?.access_token;
+  const payload = await verifySession(session);
+  const accessToken = payload?.accessToken;
 
   if (!accessToken) {
     return NextResponse.json(

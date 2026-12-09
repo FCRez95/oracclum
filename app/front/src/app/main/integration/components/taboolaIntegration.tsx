@@ -4,14 +4,7 @@ import { Button } from "@/components/Button/buttonComponent";
 import FormComponent from "@/components/Forms/FormComponent";
 import InputComponent from "@/components/Forms/InputComponent";
 import { useActionState, useEffect, useState } from 'react';
-import { changeTaboolaData, getAccountSession } from "../integrationActions";
-
-interface TaboolaInfoProps {
-    access_token: string;
-    account_id: string;
-    client_id: string;
-    client_secret: string;
-}
+import { changeTaboolaData, getTaboolaStatus } from "../integrationActions";
 
 export type ChangeTaboolaState = {
     success: boolean;
@@ -24,12 +17,7 @@ const initialState: ChangeTaboolaState = {
 };
 
 export default function TaboolaIntegration() {
-    const [taboolaData, setTaboolaData] = useState<TaboolaInfoProps>({
-        access_token: "",
-        account_id: "",
-        client_id: "",
-        client_secret: "",
-    });
+    const [loading, setLoading] = useState(true);
     const [alreadySent, setAlreadySent] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
     const [dismissedState, setDismissedState] =
@@ -42,19 +30,10 @@ export default function TaboolaIntegration() {
 
     useEffect(() => {
         (async () => {
-            const data = await getAccountSession();
-            if (data.success && data.session?.taboolaData) {
-                setTaboolaData(JSON.parse(data.session?.taboolaData));
-
-                const hasValidData = Object.values(data.session?.taboolaData).some(
-                    (value) => value !== null && value !== undefined && value !== ""
-                );
-
-                setAlreadySent(hasValidData);
-                setIsEditing(!hasValidData);
-            } else {
-                setIsEditing(true);
-            }
+            const status = await getTaboolaStatus();
+            setAlreadySent(status.connected);
+            setIsEditing(!status.connected);
+            setLoading(false);
         })();
     }, []);
 
@@ -77,7 +56,7 @@ export default function TaboolaIntegration() {
 
     const visibleMessage = dismissedState === state ? "" : state.message;
 
-    if (!taboolaData) {
+    if (loading) {
         return <p className="text-small md:text-content mb-medium">Carregando informações...</p>;
     }
 
@@ -101,7 +80,7 @@ export default function TaboolaIntegration() {
                         <label htmlFor="clientId">Client ID</label>
                         <InputComponent id="clientId" type="text" name="clientId" placeholder="Fornecido pelo Taboola" required />
                         <label htmlFor="clientSecret">Client Secret</label>
-                        <InputComponent id="clientSecret" type="text" name="clientSecret" placeholder="Fornecido pelo Taboola" required />
+                        <InputComponent id="clientSecret" type="password" name="clientSecret" placeholder="Fornecido pelo Taboola" required />
                         <label htmlFor="accountId">Account ID</label>
                         <InputComponent id="accountId" type="text" name="accountId" placeholder="Fornecido pelo Taboola" required />
                         {visibleMessage && (

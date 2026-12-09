@@ -1,4 +1,5 @@
 import { LoadAccountByToken } from "../../../domain/usecases/account/load-account-by-token";
+import { toAccountProfile } from "../../../domain/models/account-profile";
 import { ok, serverError, unauthorized } from "../../helpers/http-helper";
 import { Controller, HttpRequest, HttpResponse } from "../../protocols";
 
@@ -20,7 +21,7 @@ export class LoadUserDataController implements Controller {
       if (!user) {
         return unauthorized();
       }
-      return ok(user);
+      return ok(toAccountProfile(user));
     } catch (error) {
       return serverError(error);
     }

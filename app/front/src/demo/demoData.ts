@@ -9,9 +9,8 @@ import type { MetaAdModel } from "@/models/meta-ad-model";
 import type { MetaAdsetModel } from "@/models/meta-adset-model";
 import type { MetaCampaignData } from "@/models/meta-campaign-data";
 import type { OptimizationData } from "@/models/optimization-data";
-import type { SessionPayload } from "@/models/SessionPayload";
+import type { SessionProfile } from "@/lib/session";
 import type { TaboolaSubaccountModel } from "@/models/taboola-subaccount-model";
-import { FRONTEND_DEMO_ACCESS_TOKEN, FRONTEND_DEMO_MODE } from "./demoMode";
 
 const DEMO_PLACEHOLDER_IMAGE = "/placeholder.webp";
 
@@ -44,22 +43,13 @@ const demoUser = {
   id: 9001,
   name: "Oracclum Demo",
   email: "demo@oracclum.local",
-  access_token: "demo-access-token",
   user_type: "pro",
   allow_clicks: true,
   cpfcnpj: "000.000.000-00",
   phone: "+55 11 90000-0000",
 };
 
-const demoTaboolaAccount = {
-  access_token: "demo-taboola-token",
-  account_id: "demo-taboola-account",
-  client_id: "demo-taboola-client",
-  client_secret: "demo-taboola-secret",
-};
-
 const demoMetaAccount = {
-  access_token: "demo-meta-token",
   allowed_accounts: [
     { account_id: "1234567890", name: "Oracclum Demo Ads" },
     { account_id: "9876543210", name: "Scale Lab Demo" },
@@ -350,15 +340,8 @@ function getCampaignOptimization(campaignId: number | string): CampaignOptimizat
   };
 }
 
-export function getDemoSessionPayload(): SessionPayload {
-  return {
-    accessToken: FRONTEND_DEMO_ACCESS_TOKEN,
-    userData: JSON.stringify(demoUser),
-    taboolaData: JSON.stringify(demoTaboolaAccount),
-    metaData: JSON.stringify(demoMetaAccount),
-    contract: demoContract,
-    demoMode: FRONTEND_DEMO_MODE,
-  };
+export function getDemoSessionProfile(): SessionProfile {
+  return { userData: clone(demoUser), contract: clone(demoContract) };
 }
 
 export function getDemoCampaignSummaries(): CampaignSummaryModel[] {

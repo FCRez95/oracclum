@@ -1,15 +1,10 @@
 import { cookies } from "next/headers";
 import { verifySession } from "@/lib/session";
+import { isFrontendMockDemoSession } from "@/demo/demoMode";
 import { NextResponse } from "next/server";
 import { abortTimeout } from "@/app/(DataAccessLayer)/(routeHandlers)/api/abortTimeout";
 import { ExternalURL } from "@/utils/apiRouter";
 import { upstreamErrorResponse } from "@/app/(DataAccessLayer)/(routeHandlers)/api/errorResponses";
-
-interface SessionPayload {
-  userData?: {
-    access_token?: string;
-  };
-}
 
 export async function GET() {
   const cookieStore = await cookies();
@@ -19,8 +14,11 @@ export async function GET() {
     return NextResponse.json({ message: "Missing session" }, { status: 401 });
   }
 
-  const payload = (await verifySession(session)) as SessionPayload | null;
-  const accessToken = payload?.userData?.access_token;
+  const payload = await verifySession(session);
+  if (isFrontendMockDemoSession(payload)) {
+    return NextResponse.json({ message: "Logout bem-sucedido" }, { status: 200 });
+  }
+  const accessToken = payload?.accessToken;
 
   if (!accessToken) {
     return NextResponse.json({ message: "Invalid user token" }, { status: 401 });
@@ -35,7 +33,6 @@ export async function GET() {
         "Content-Type": "application/json",
         "x-access-token": String(accessToken),
       },
-      body: JSON.stringify({ accessToken }),
       signal: controller.signal,
     });
 

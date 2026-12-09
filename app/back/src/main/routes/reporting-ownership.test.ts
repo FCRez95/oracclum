@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import express from 'express'
-import { sign } from 'jsonwebtoken'
+import { issueSessionToken } from '../../utils/session-token'
+import { AccountMySqlRepository } from '../../infra/db/mysql/account/account-mysql-repository'
 import mysql from 'mysql2'
 import request from 'supertest'
-import { deleteById, insertOne, updateById } from '../../infra/db/mysql/mysql-helper'
+import { deleteById, insertOne } from '../../infra/db/mysql/mysql-helper'
 import { MetaRepository } from '../../infra/external-apis/meta/meta-repository'
 import { TaboolaRepository } from '../../infra/external-apis/taboola/taboola-repository'
 import env from '../config/env'
@@ -87,8 +88,8 @@ describe('Reporting tenant isolation', () => {
       user_type: 'trial'
     })
     accountIds.push(id)
-    const accessToken = sign({ id }, env.jwtSecret)
-    await updateById(pool, 'Users', 'access_token', id, accessToken)
+    const accessToken = issueSessionToken()
+    await new AccountMySqlRepository(pool).updateAccessTokenIfPasswordMatches(id, accessToken, 'fixture_password')
     await insertOne(pool, 'user_consents', { id_user: id, contract_signed: 1 })
 
     const taboolaId = await createCampaign(id, 'taboola')

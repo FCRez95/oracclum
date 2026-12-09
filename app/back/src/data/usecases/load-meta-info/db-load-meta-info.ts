@@ -11,15 +11,15 @@ export class DbLoadMetaInfo implements LoadMetaInfo {
     this.loadAllowedMetaAccountsRepository = loadAllowedMetaAccountsRepository
   }
 
-  async load (idUser: number): Promise<LoadMetaInfoResult | null> {
+  async load (idUser: number): Promise<LoadMetaInfoResult> {
     const account = await this.loadAccountByIdRepository.loadById(idUser)
     if (!account?.meta_access_token) {
-      return null
+      return { connected: false, allowed_accounts: [] }
     }
     const allowedAccounts = await this.loadAllowedMetaAccountsRepository.loadByUser(idUser)
     return {
-      access_token: account.meta_access_token,
-      allowed_accounts: allowedAccounts
+      connected: true,
+      allowed_accounts: allowedAccounts.map(({ account_id, name }) => ({ account_id, name }))
     }
   }
 }

@@ -21,9 +21,8 @@ export class AddTaboolaInfoController implements Controller {
 
       const { idUser, accountId, clientId, clientSecret } = httpRequest.body
 
-      const tb_access_token = await this.addTaboolaInfo.addInfo(idUser, accountId, clientId, clientSecret)
-
-      return ok(tb_access_token)
+      await this.addTaboolaInfo.addInfo(idUser, accountId, clientId, clientSecret)
+      return ok({ connected: true })
     } catch (error) {
       if (error instanceof ProviderAccountInUseError) {
         return forbidden(error)

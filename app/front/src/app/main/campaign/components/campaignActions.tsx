@@ -20,7 +20,6 @@ import { callOneSiteSummary } from "@/app/(DataAccessLayer)/(appServices)/calls/
 import { updateCampaignTaboola } from "@/app/(DataAccessLayer)/(appServices)/calls/taboola/updateCampaignTaboola";
 import { callStepsByTime } from "@/app/(DataAccessLayer)/(appServices)/calls/site/callLoadStepsByTime";
 import { callLoadCampaignStepsByTime } from "@/app/(DataAccessLayer)/(appServices)/calls/loadUserCampaign/callLoadCampaignStepsByTime";
-import { TaboolaCallerWrapper } from "@/utils/TaboolaCallerWrapper";
 import { TaboolaSubaccountModel } from "@/models/taboola-subaccount-model";
 import { normalizeCampaignStepsSummary } from "@/models/campaign-steps-summary";
 import { ListTaboolaCampaignsApi } from "@/app/(DataAccessLayer)/(appServices)/calls/taboola/listTaboolaCampaigns";
@@ -65,9 +64,7 @@ export const getUserPlanInfo = async (): Promise<{
   const payload = await getSessionData();
   if (!payload?.userData) throw new Error("Sessão inválida");
 
-  const userData = typeof payload.userData === "string"
-    ? JSON.parse(payload.userData)
-    : payload.userData;
+  const userData = payload.userData;
 
   return {
     user_type: userData.user_type ?? "",
@@ -111,17 +108,9 @@ export const loadTaboolaCampaignsAction = async (
     }
 
     const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get("session")?.value;
-    if (!sessionCookie) throw new Error("Sessão não encontrada");
-
-    const payload = await verifySession(sessionCookie);
-    if (!payload?.taboolaData) throw new Error("Sessão inválida");
 
     const sessionCookies = cookieStore.toString();
-    const response = await TaboolaCallerWrapper(
-      ListTaboolaCampaignsApi(sessionCookies, subAccount),
-      sessionCookies
-    );
+    const response = await ListTaboolaCampaignsApi(sessionCookies, subAccount);
 
     const results = (response as { data?: { results?: { id: string | number; name: string }[] } })?.data?.results || [];
     const campaigns: ExternalCampaignModel[] = results.map((c: { id: string | number; name: string }) => ({
@@ -350,26 +339,8 @@ export const loadTaboolaCampaignDataAction = async (
 
     const cookieStore = await cookies();
     const sessionCookiesEncrypt = cookieStore.toString();
-    const sessionCookie = cookieStore.get("session")?.value;
-    if (!sessionCookie) throw new Error("Sessão não encontrada");
 
-    const payload = await verifySession(sessionCookie);
-    if (!payload?.taboolaData) throw new Error("Sessão inválida");
-    const taboolaData =
-      typeof payload.taboolaData === "string"
-        ? JSON.parse(payload.taboolaData)
-        : payload.taboolaData;
-
-    const data = await TaboolaCallerWrapper(
-      loadUserCampaignTaboola(
-        taboolaData.account_id,
-        campaignId,
-        sessionCookiesEncrypt,
-        taboolaData.access_token,
-        subAccount
-      ),
-      sessionCookiesEncrypt
-    );
+    const data = await loadUserCampaignTaboola(campaignId, sessionCookiesEncrypt, subAccount);
     return { success: true, data };
   } catch (error) {
     console.error("Erro ao buscar dados da campanha Taboola:", error);
@@ -389,27 +360,8 @@ export const updateTaboolaCampaignDataAction = async (
 
     const cookieStore = await cookies();
     const sessionCookiesEncrypt = cookieStore.toString();
-    const sessionCookie = cookieStore.get("session")?.value;
-    if (!sessionCookie) throw new Error("Sessão não encontrada");
 
-    const payload = await verifySession(sessionCookie);
-    if (!payload?.taboolaData) throw new Error("Sessão inválida");
-    const taboolaData =
-      typeof payload.taboolaData === "string"
-        ? JSON.parse(payload.taboolaData)
-        : payload.taboolaData;
-
-    const response = await TaboolaCallerWrapper(
-      updateCampaignTaboola(
-        taboolaData.account_id,
-        campaignId,
-        sessionCookiesEncrypt,
-        taboolaData.access_token,
-        data,
-        subAccount
-      ),
-      sessionCookiesEncrypt
-    );
+    const response = await updateCampaignTaboola(campaignId, sessionCookiesEncrypt, data, subAccount);
 
     return { success: true, data: response };
   } catch (error) {
@@ -479,13 +431,13 @@ export const updateTaboolaAdAction = async (
     const cookieStore = await cookies();
     const sessionCookies = cookieStore.toString();
 
-    const data = await TaboolaCallerWrapper(updateTaboolaAdInternal(
+    const data = await updateTaboolaAdInternal(
       sessionCookies,
       campaignTaboolaId,
       itemId,
       updateData,
       subAccount
-    ), sessionCookies);
+    );
 
     return { success: true, data };
   } catch (error) {
@@ -506,7 +458,7 @@ export const getTaboolaAdsDataAction = async (campaignTaboolaId: number | string
     const cookieStore = await cookies();
     const cookiesHeader = cookieStore.toString();
 
-    const data = await TaboolaCallerWrapper(getTaboolaAdsDataInternal(cookiesHeader, Number(campaignTaboolaId), subAccount), cookiesHeader);
+    const data = await getTaboolaAdsDataInternal(cookiesHeader, Number(campaignTaboolaId), subAccount);
 
     return { success: true, data };
   } catch (error) {

@@ -4,7 +4,6 @@ import {
   AuthenticationModel,
   LoadAccountByEmailRepository,
   HashComparer,
-  Encrypter,
   AccountModel,
   UpdateAccessTokenForPasswordRepository
 } from './db-authentication-protocols'
@@ -34,15 +33,6 @@ const makeHashCompare = (): HashComparer => {
   return new HashComparerStub()
 }
 
-const makeEncrypter = (): Encrypter => {
-  class EncrypterStub implements Encrypter {
-    async encrypt (): Promise<string> {
-      return new Promise(resolve => resolve('generated_token'))
-    }
-  }
-  return new EncrypterStub()
-}
-
 const makeLoadAccountByEmailRepository = (): LoadAccountByEmailRepository => {
   class LoadAccountByEmailRepositoryStub implements LoadAccountByEmailRepository {
     async loadByEmail (email: string): Promise<AccountModel | null> {
@@ -65,26 +55,22 @@ interface SutTypes {
   sut: DbAuthentication
   loadAccountByEmailRepositoryStub: LoadAccountByEmailRepository
   hashComparerStub: HashComparer
-  encrypterStub: Encrypter
   updateAccessTokenRepositoryStub: UpdateAccessTokenForPasswordRepository
 }
 
 const makeSut = (): SutTypes => {
   const loadAccountByEmailRepositoryStub = makeLoadAccountByEmailRepository()
   const hashComparerStub = makeHashCompare()
-  const encrypterStub = makeEncrypter()
   const updateAccessTokenRepositoryStub = makeUpdateAccessTokenRepository()
   const sut = new DbAuthentication(
     loadAccountByEmailRepositoryStub,
     hashComparerStub,
-    encrypterStub,
     updateAccessTokenRepositoryStub
   )
   return {
     sut,
     loadAccountByEmailRepositoryStub,
     hashComparerStub,
-    encrypterStub,
     updateAccessTokenRepositoryStub
   }
 }
@@ -132,33 +118,20 @@ describe('DbAuthentication usecase', () => {
     expect(accessToken).toBeNull()
   })
 
-  test('Should call Encrypter with the account ID and a unique login ID', async () => {
-    const { sut, encrypterStub } = makeSut()
-    const encryptSpy = jest.spyOn(encrypterStub, 'encrypt')
-    await sut.auth(makeFakeAuthentication())
-    await sut.auth(makeFakeAuthentication())
-    expect(encryptSpy).toHaveBeenCalledWith({ id: 0, jti: expect.any(String) })
-    expect(encryptSpy.mock.calls[0][0].jti).not.toBe(encryptSpy.mock.calls[1][0].jti)
-  })
-
-  test('Should return throw if Encrypter returns throw', async () => {
-    const { sut, encrypterStub } = makeSut()
-    jest.spyOn(encrypterStub, 'encrypt').mockReturnValueOnce(new Promise((resolve, reject) => reject(new Error())))
-    const promise = sut.auth(makeFakeAuthentication())
-    expect(promise).rejects.toThrow()
-  })
-
-  test('Should return a access token on success', async () => {
+  test('Should issue a different opaque token for each login', async () => {
     const { sut } = makeSut()
-    const accessToken = await sut.auth(makeFakeAuthentication())
-    expect(accessToken).toEqual('generated_token')
+    const first = await sut.auth(makeFakeAuthentication())
+    const second = await sut.auth(makeFakeAuthentication())
+    expect(first).toMatch(/^s1_[a-f0-9]{64}$/)
+    expect(second).toMatch(/^s1_[a-f0-9]{64}$/)
+    expect(second).not.toBe(first)
   })
 
   test('Should save the token against the password hash that was verified', async () => {
     const { sut, updateAccessTokenRepositoryStub } = makeSut()
     const updateSpy = jest.spyOn(updateAccessTokenRepositoryStub, 'updateAccessTokenIfPasswordMatches')
-    await sut.auth(makeFakeAuthentication())
-    expect(updateSpy).toHaveBeenCalledWith(0, 'generated_token', 'hashed_password')
+    const issued = await sut.auth(makeFakeAuthentication())
+    expect(updateSpy).toHaveBeenCalledWith(0, issued, 'hashed_password')
   })
 
   test('Should return null when the password changes during login', async () => {

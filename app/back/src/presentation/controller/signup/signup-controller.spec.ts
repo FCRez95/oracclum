@@ -90,7 +90,9 @@ describe('SignUp Controller', () => {
   test('Should return 200 if valid data is provided', async () => {
     const { sut } = makeSut()
     const httpResponse = await sut.handle(makeFakeRequest())
-    expect(httpResponse).toEqual(ok(makeFakeAccount()))
+    const { id, name, email, user_type, allow_clicks, cpfcnpj, phone } = makeFakeAccount()
+    expect(httpResponse).toEqual(ok({ id, name, email, user_type, allow_clicks, cpfcnpj, phone }))
+    expect(httpResponse.body).not.toHaveProperty('password')
   })
 
   test('Should call Validation with correct value', async () => {

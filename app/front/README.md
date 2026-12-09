@@ -15,7 +15,7 @@ This project demonstrates:
 
 - A real SaaS-style dashboard built with Next.js App Router, React, TypeScript,
   Tailwind CSS, and server actions.
-- Protected application flows with signed sessions, route protection, admin
+- Protected application flows with opaque sessions, route protection, admin
   checks, CSRF origin validation, and API rate limiting.
 - A BFF-style frontend architecture that separates internal app services from
   external route handlers.
@@ -164,12 +164,12 @@ src/app/(LandingPage)
 
 ### Authentication and Session Flow
 
-The app uses signed session cookies backed by `jose`.
+The session cookie holds a random ID. Next.js resolves the active profile and consent from the backend. Meta and Taboola credentials stay on the application servers.
 
 Key points:
 
-- Session tokens are signed with `HS256`.
-- `SESSION_SECRET` is required when signing sessions.
+- The backend stores the session ID digest and expires or revokes it server-side.
+- `SESSION_SECRET` authenticates demo session references and binds Meta OAuth state to the session.
 - Cookies are `httpOnly`, `sameSite: "lax"`, and `secure` in production.
 - Protected routes redirect unauthenticated users to `/login`.
 - Logged-in users are redirected away from `/login`.
@@ -334,7 +334,8 @@ Copy `.env.example` to `.env` for local development.
 
 | Variable | Required for demo? | Purpose |
 | --- | --- | --- |
-| `SESSION_SECRET` | Yes | Signs local session tokens |
+| `SESSION_SECRET` | Yes | Signs demo session references and Meta OAuth state |
+| `INTERNAL_INTEGRATIONS_SECRET` | No | Server credential shared with the backend for real Meta and Taboola operations |
 | `NEXT_PUBLIC_APP_URL` | Recommended | Browser-facing app URL |
 | `APP_URL` | Recommended | Server-side app URL fallback |
 | `NEXT_PUBLIC_LANDING_URL` | No | Landing/signup back-link override |

@@ -1,25 +1,11 @@
-import { AccessDeniedError } from '../../../presentation/errors'
-import {
-    LoadAccountByTokenRepository,
-    UpdateAccessTokenRepository,
-    AccountModel,
-    Logout
-  } from './db-logout-protocols'
-  
-  export class DbLogout implements Logout {
-    private readonly loadAccountByTokenRepository: LoadAccountByTokenRepository
-    private readonly updateAccessTokenRepository: UpdateAccessTokenRepository
+import { Logout } from '../../../domain/usecases/account/logout'
+import { RevokeAccessTokenRepository } from '../../protocols/db/account/update-access-token-repository'
 
-    constructor (loadAccountByTokenRepository: LoadAccountByTokenRepository, updateAccessTokenRepository: UpdateAccessTokenRepository) {
-      this.loadAccountByTokenRepository = loadAccountByTokenRepository
-      this.updateAccessTokenRepository = updateAccessTokenRepository
-    }
-  
-    async logout (id_user:number, access_token: string) {
-      const account: AccountModel = await this.loadAccountByTokenRepository.loadByToken(access_token)
+export class DbLogout implements Logout {
+  constructor (private readonly accountRepository: RevokeAccessTokenRepository) {}
 
-      await this.updateAccessTokenRepository.updateAccessToken(id_user, null)
-      return null
-    }
+  async logout (idUser: number, accessToken: string): Promise<null> {
+    await this.accountRepository.revokeAccessToken(idUser, accessToken)
+    return null
   }
-  
+}

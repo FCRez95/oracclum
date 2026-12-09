@@ -1,10 +1,9 @@
-import { randomUUID } from 'crypto'
+import { issueSessionToken } from '../../../utils/session-token'
 import {
   Authentication,
   AuthenticationModel,
   LoadAccountByEmailRepository,
   HashComparer,
-  Encrypter,
   AccountModel,
   UpdateAccessTokenForPasswordRepository
 } from './db-authentication-protocols'
@@ -12,18 +11,15 @@ import {
 export class DbAuthentication implements Authentication {
   private readonly loadAccountByEmailRepository: LoadAccountByEmailRepository
   private readonly hashComparer: HashComparer
-  private readonly encrypter: Encrypter
   private readonly updateAccessTokenRepository: UpdateAccessTokenForPasswordRepository
 
   constructor (
     loadAccountByEmailRepository: LoadAccountByEmailRepository,
     hashComparer: HashComparer,
-    encrypter: Encrypter,
     updateAccessTokenRepository: UpdateAccessTokenForPasswordRepository
   ) {
     this.loadAccountByEmailRepository = loadAccountByEmailRepository
     this.hashComparer = hashComparer
-    this.encrypter = encrypter
     this.updateAccessTokenRepository = updateAccessTokenRepository
   }
 
@@ -33,7 +29,7 @@ export class DbAuthentication implements Authentication {
       return null
     }
 
-    const accessToken = await this.encrypter.encrypt({ id: account.id, jti: randomUUID() })
+    const accessToken = issueSessionToken()
     const saved = await this.updateAccessTokenRepository.updateAccessTokenIfPasswordMatches(
       account.id, accessToken, account.password
     )

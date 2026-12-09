@@ -7,7 +7,6 @@ import { ChangePasswordState } from "./components/accountSettings";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/session";
-import { createSession } from "@/app/(DataAccessLayer)/(appServices)/calls/createSession/callCreateSession";
 import { CallerWrapper } from "@/utils/CallerWrapper";
 import { loadEnrichedUserData } from "@/app/(DataAccessLayer)/(appServices)/calls/user/callLoadEnrichedUserData";
 import { abortTimeout } from "@/app/(DataAccessLayer)/(routeHandlers)/api/abortTimeout";
@@ -22,7 +21,7 @@ export async function getAccountSession() {
     return { success: false, session: null };
   }
 
-  return { success: true, session };
+  return { success: true, session: { userData: session.userData, contract: session.contract } };
 }
 
 export async function getEnrichedUserData() {
@@ -65,8 +64,8 @@ export async function changePasswordAction(
     return { success: false, message: "As senhas não coincidem." };
   }
 
-  const { success, session } = await getAccountSession();
-  if (!success || !session?.accessToken)
+  const session = await getSessionData();
+  if (!session?.accessToken)
     return { success: false, message: "Usuário não autenticado." };
 
   if (isFrontendMockDemoSession(session)) {
@@ -157,20 +156,8 @@ export async function acceptContractTermsAction() {
     clearTimeout(timeoutId);
   }
 
-  await createSession(
-    sessionPayload.accessToken,
-    sessionPayload.userData,
-    sessionPayload.taboolaData,
-    {
-      ...sessionPayload.contract,
-      contract_signed: true,
-    },
-    sessionPayload.metaData,
-    sessionPayload.demoMode
-  );
-
   return {
     success: true,
-    message: "Termos aceitos com sucesso e sessão atualizada!",
+    message: "Termos aceitos com sucesso!",
   };
 }

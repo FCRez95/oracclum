@@ -16,6 +16,9 @@ const makeFakeAccount = (): AccountModel => ({
   name: 'any_name',
   email: 'anymail@mail.com',
   password: 'hashed_password',
+  taboola_info: 'fixture-taboola-credentials',
+  taboola_access_token: 'fixture-taboola-token',
+  meta_access_token: 'fixture-meta-token',
   user_type: 'any_role',
   allow_clicks: true
 })
@@ -61,7 +64,9 @@ describe('LoadUserDataController', () => {
   test('Should return 200 if LoadAccountByToken returns an account', async () => {
     const { sut } = makeSut()
     const httpResponse = await sut.handle(makeFakeRequest())
-    expect(httpResponse).toEqual(ok(makeFakeAccount()))
+    const { id, name, email, user_type, allow_clicks, cpfcnpj, phone } = makeFakeAccount()
+    expect(httpResponse).toEqual(ok({ id, name, email, user_type, allow_clicks, cpfcnpj, phone }))
+    expect(httpResponse.body).not.toHaveProperty('password')
   })
 
   test('Should return 500 if LoadAccountByToken throws', async () => {

@@ -4,23 +4,18 @@ const demoUser = {
   id: 9001,
   name: 'Oracclum Demo',
   email: 'demo@oracclum.local',
-  access_token: BACKEND_DEMO_ACCESS_TOKEN,
   user_type: 'pro',
-  allow_clicks: 1,
+  allow_clicks: true,
   cpfcnpj: '000.000.000-00',
   phone: '+55 11 90000-0000'
 }
 
 const demoTaboolaInfo = {
-  access_token: 'demo-taboola-token',
-  account_id: 'demo-taboola-account',
-  client_id: 'demo-taboola-client',
-  client_secret: 'demo-taboola-secret'
+  connected: true
 }
 
 const demoMetaInfo = {
-  access_token: 'demo-meta-token',
-  meta_access_token: 'demo-meta-token',
+  connected: true,
   allowed_accounts: [
     { account_id: '1234567890', name: 'Oracclum Demo Ads' },
     { account_id: '9876543210', name: 'Scale Lab Demo' }

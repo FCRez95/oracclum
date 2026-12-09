@@ -35,7 +35,7 @@ export const getCount = (pool: Pool, table: string, filter?: string): Promise<nu
 export const getOne = (pool: Pool, table: string, columnToCompare: string, valueToCompare: any): Promise<any[]> => {
   return new Promise((resolve, reject) => {
     pool.getConnection((err, connection) => {
-      if (err) throw err
+      if (err) return reject(err)
       connection.query(`SELECT * FROM ${table} WHERE ${columnToCompare} = ? LIMIT 1`, valueToCompare, (error, rows) => {
         if (error) {
           connection.release()
@@ -132,7 +132,7 @@ export const deleteById = (pool: Pool, table: string, columnToCompare: string, v
 export const runQuery = (pool: Pool, query: string, params: any[] = []): Promise<any[]> => {
   return new Promise((resolve, reject) => {
     pool.getConnection((err, connection) => {
-      if (err) throw err
+      if (err) return reject(err)
       connection.query(query, params, (error, rows) => {
         if (error) {
           connection.release()

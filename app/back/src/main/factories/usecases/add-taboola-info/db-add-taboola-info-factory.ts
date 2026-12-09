@@ -9,16 +9,13 @@ import { UsedTaboolaAccountMySqlRepository } from "../../../../infra/db/mysql/us
 export const makeDbAddTaboolaInfo = (pool: Pool): DbAddTaboolaInfo => {
   const accountRepository = new AccountMySqlRepository(pool)
   const usedTaboolaAccountRepository = new UsedTaboolaAccountMySqlRepository(pool)
-  const encrypter = new JwtAdapter(env.jwtSecret)
   const decrypter = new JwtAdapter(env.jwtSecret)
 
   const createTbToken = new TaboolaRepository(decrypter, accountRepository)
 
   return new DbAddTaboolaInfo(
-    encrypter,
     accountRepository,
     accountRepository,
-    usedTaboolaAccountRepository,
     usedTaboolaAccountRepository,
     createTbToken
   )

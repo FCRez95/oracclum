@@ -1,138 +1,41 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/** @jest-environment node */
 
-/**
- * @jest-environment node
- */
-import { GET } from '../route';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from "next/server";
+import { backendApiUrl } from "@/config/appConfig";
+import { GET } from "../route";
 
+const token = "s1_" + "a".repeat(64);
+const endpoint = "http://localhost/api/taboola/getTaboolaData";
 
-jest.mock('@/utils/apiRouter', () => ({
-    ExternalURL: 'https://mocked-external-url.com'
-}));
-jest.mock('@/app/(DataAccessLayer)/(routeHandlers)/api/abortTimeout', () => ({
-    abortTimeout: jest.fn(() => ({
-        controller: { signal: 'mock-signal' },
-        timeoutId: 123
-    }))
-}));
+describe("GET /api/taboola/getTaboolaData", () => {
+  let network: jest.SpiedFunction<typeof fetch>;
+  beforeEach(() => { network = jest.spyOn(globalThis, "fetch"); });
+  afterEach(() => jest.restoreAllMocks());
 
-const mockClearTimeout = jest.spyOn(global, 'clearTimeout');
+  it("requires an authenticated session", async () => {
+    const response = await GET(new NextRequest(endpoint));
+    expect(response.status).toBe(401);
+    expect(network).not.toHaveBeenCalled();
+  });
 
-describe('GET /api/taboola-data', () => {
-    beforeEach(() => {
-        jest.clearAllMocks();
-    });
+  it("returns only connection status from the backend response", async () => {
+    network.mockResolvedValueOnce(Response.json({
+      connected: true,
+      access_token: "fixture-provider-token",
+      client_secret: "fixture-provider-secret",
+    }));
+    const response = await GET(new NextRequest(endpoint, { headers: { Cookie: "session=" + token } }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ connected: true });
+    expect(network).toHaveBeenCalledWith(backendApiUrl + "load-taboola-info", expect.objectContaining({
+      headers: { "x-access-token": token }, cache: "no-store",
+    }));
+  });
 
-    it('returns 401 if Authorization header is missing', async () => {
-        const req = {
-            headers: {
-                get: jest.fn().mockReturnValue(null)
-            }
-        } as unknown as NextRequest;
-
-        const res = await GET(req);
-        expect(res).toBeInstanceOf(NextResponse);
-        const json = await res.json();
-        expect(res.status).toBe(401);
-        expect(json).toEqual({ message: 'Authorization token is missing' });
-    });
-
-    it('returns 401 if Authorization header does not contain token', async () => {
-        const req = {
-            headers: {
-                get: jest.fn().mockReturnValue('Bearer')
-            }
-        } as unknown as NextRequest;
-
-        const res = await GET(req);
-        expect(res.status).toBe(401);
-        const json = await res.json();
-        expect(json).toEqual({ message: 'Authorization token is missing' });
-    });
-
-    it('returns 200 and data on successful fetch', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-            ok: true,
-            json: jest.fn().mockResolvedValue({ foo: 'bar' })
-        } as any);
-
-        const req = {
-            headers: {
-                get: jest.fn().mockReturnValue('Bearer testtoken')
-            }
-        } as unknown as NextRequest;
-
-        const res = await GET(req);
-        expect(global.fetch).toHaveBeenCalledWith(
-            'https://mocked-external-url.com/load-taboola-info',
-            expect.objectContaining({
-                method: 'GET',
-                headers: expect.objectContaining({
-                    'x-access-token': 'testtoken',
-                    'Content-Type': 'application/json'
-                }),
-                signal: 'mock-signal'
-            })
-        );
-        expect(mockClearTimeout).toHaveBeenCalledWith(123);
-        expect(res.status).toBe(200);
-        const json = await res.json();
-        expect(json).toEqual({ foo: 'bar' });
-    });
-
-    it('returns error and status from backend if fetch not ok and error is JSON', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-            ok: false,
-            status: 404,
-            json: jest.fn().mockResolvedValue({ message: 'forbidden' })
-        } as any);
-
-        const req = {
-            headers: {
-                get: jest.fn().mockReturnValue('Bearer testtoken')
-            }
-        } as unknown as NextRequest;
-
-        const res = await GET(req);
-        expect(res.status).toBe(404);
-        const json = await res.json();
-        expect(json).toEqual({ message: 'forbidden' });
-    });
-
-    it('returns default error if fetch not ok and error is not JSON', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-            ok: false,
-            status: 500,
-            json: jest.fn().mockRejectedValue(new Error('not json'))
-        } as any);
-
-        const req = {
-            headers: {
-                get: jest.fn().mockReturnValue('Bearer testtoken')
-            }
-        } as unknown as NextRequest;
-
-        const res = await GET(req);
-        expect(res.status).toBe(500);
-        const json = await res.json();
-        expect(json).toEqual({ message: 'Failed to fetch Taboola data from backend (non-JSON error)' });
-    });
-
-    it('returns 500 on fetch/network error', async () => {
-        jest.spyOn(console, 'error').mockImplementation(() => { });
-
-        global.fetch = jest.fn().mockRejectedValue(new Error('network error'));
-
-        const req = {
-            headers: {
-                get: jest.fn().mockReturnValue('Bearer testtoken')
-            }
-        } as unknown as NextRequest;
-
-        const res = await GET(req);
-        expect(res.status).toBe(500);
-        const json = await res.json();
-        expect(json).toEqual({ message: 'Failed to load Taboola data due to internal server error.' });
-    });
+  it("returns a sanitized backend error", async () => {
+    network.mockResolvedValueOnce(Response.json({ detail: "upstream fixture" }, { status: 403 }));
+    const response = await GET(new NextRequest(endpoint, { headers: { Authorization: "Bearer " + token } }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ message: "Failed to load Taboola status." });
+  });
 });
