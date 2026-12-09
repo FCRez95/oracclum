@@ -7,6 +7,7 @@
     "start": "node dist/main/server-prod.js",
     "build": "rimraf dist && tsc",
     "dev": "sucrase-node src/main/server.ts",
+    "migrate:credentials": "node dist/main/scripts/migrate-credential-storage.js",
     "test": "jest --passWithNoTests --silent --noStackTrace --runInBand -c jest-unit-config.js",
     "test:verbose": "jest --passWithNoTests --runInBand -c jest-unit-config.js",
     "test:unit": "jest --passWithNoTests --runInBand -c jest-unit-config.js",

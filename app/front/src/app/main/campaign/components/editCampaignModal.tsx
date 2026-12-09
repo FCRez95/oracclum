@@ -72,7 +72,7 @@ export const EditCampaignModal = ({
   const [subaccounts, setSubaccounts] = useState<TaboolaSubaccountModel[]>([]);
   const [loadingSub, setLoadingSub] = useState(false);
   const [metaAdAccounts, setMetaAdAccounts] = useState<TaboolaSubaccountModel[]>([]);
-  const [metaToken, setMetaToken] = useState<string | null>(null);
+  const [metaConnected, setMetaConnected] = useState(false);
 
   const [externalCampaigns, setExternalCampaigns] = useState<ExternalCampaignModel[]>([]);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
@@ -118,7 +118,7 @@ export const EditCampaignModal = ({
       setLoadingSub(true);
       try {
         const result = await getMetaData();
-        if (result.success && result.metaData?.metaAdsToken) {
+        if (result.success && result.metaData?.connected) {
           const accounts = (result.metaData.allowedAccounts || []).map(
             (acc: { account_id: string; name: string }) => ({
               id: acc.account_id,
@@ -127,7 +127,7 @@ export const EditCampaignModal = ({
             })
           );
           setMetaAdAccounts(accounts);
-          setMetaToken(result.metaData.metaAdsToken);
+          setMetaConnected(true);
         }
       } catch {
         console.error("Failed to load Meta data");
@@ -147,9 +147,9 @@ export const EditCampaignModal = ({
         })
         .catch(() => console.error("Failed to load Taboola campaigns"))
         .finally(() => setLoadingCampaigns(false));
-    } else if (provider === "meta" && metaToken && selectedSubAccount) {
+    } else if (provider === "meta" && metaConnected && selectedSubAccount) {
       setLoadingCampaigns(true);
-      fetchMetaCampaigns(metaToken, selectedSubAccount)
+      fetchMetaCampaigns(selectedSubAccount)
         .then((result) => {
           if (result.success && result.campaigns) {
             setExternalCampaigns(
@@ -160,7 +160,7 @@ export const EditCampaignModal = ({
         .catch(() => console.error("Failed to load Meta campaigns"))
         .finally(() => setLoadingCampaigns(false));
     }
-  }, [provider, metaToken, selectedSubAccount]);
+  }, [provider, metaConnected, selectedSubAccount]);
 
   const handleProviderChange = (newProvider: string) => {
     setProvider(newProvider);
@@ -169,7 +169,7 @@ export const EditCampaignModal = ({
     setExternalCampaigns([]);
     setSubaccounts([]);
     setMetaAdAccounts([]);
-    setMetaToken(null);
+    setMetaConnected(false);
   };
 
   const handleSubAccountChange = async (value: string) => {
@@ -186,10 +186,10 @@ export const EditCampaignModal = ({
         console.error("Failed to load Taboola campaigns for sub_account");
       }
       setLoadingCampaigns(false);
-    } else if (provider === "meta" && metaToken && value) {
+    } else if (provider === "meta" && metaConnected && value) {
       setLoadingCampaigns(true);
       try {
-        const result = await fetchMetaCampaigns(metaToken, value);
+        const result = await fetchMetaCampaigns(value);
         if (result.success && result.campaigns) {
           setExternalCampaigns(
             result.campaigns.map((c) => ({ id: c.id, name: c.name }))

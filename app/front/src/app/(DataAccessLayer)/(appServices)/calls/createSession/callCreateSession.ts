@@ -1,37 +1,18 @@
-'server-only'
+import "server-only";
+
 import { cookies } from "next/headers";
-import { encrypt } from "@/app/(DataAccessLayer)/(appServices)/calls/encrypt/callEncrypt";
+import { BACKEND_DEMO_ACCESS_TOKEN, createDemoSessionToken, isSessionToken, SESSION_COOKIE, SESSION_DURATION_MS } from "@/lib/session";
 import { getSessionCookieOptions } from "@/lib/sessionCookie";
-import type { DemoMode } from "@/demo/demoMode";
+import { BACKEND_DEMO_MODE } from "@/demo/demoMode";
 
-type ContractProps = {
-    id_user: number;
-    contract_signed: boolean;
-    signed_at?: string | null;
-};
+export function sessionCookieValue(accessToken: string): string {
+  if (accessToken === BACKEND_DEMO_ACCESS_TOKEN) return createDemoSessionToken(BACKEND_DEMO_MODE);
+  if (!isSessionToken(accessToken)) throw new Error("Invalid session identifier");
+  return accessToken;
+}
 
-export async function createSession(
-    accessToken: string,
-    userData: string,
-    taboolaData: string,
-    contract: ContractProps,
-    metaData?: string,
-    demoMode?: DemoMode
-) {
-
-    const payload = {
-        accessToken,
-        userData,
-        taboolaData,
-        contract,
-        ...(metaData && { metaData }),
-        ...(demoMode && { demoMode })
-    };
-
-    const session = await encrypt(payload);
-
-    const expireAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 dias
-    const cookieStore = cookies();
-
-    (await cookieStore).set("session", session, getSessionCookieOptions(expireAt));
+export async function createSession(accessToken: string): Promise<void> {
+  const store = await cookies();
+  store.set(SESSION_COOKIE, sessionCookieValue(accessToken), getSessionCookieOptions(new Date(Date.now() + SESSION_DURATION_MS)));
+  store.delete("meta_oauth_token");
 }

@@ -14,10 +14,8 @@ const makeLogout = (): Logout => {
 }
 
 const makeFakeRequest = (): HttpRequest => ({
-  body: {
-    idUser: 1,
-    accessToken: 'any_token'
-  }
+  headers: { 'x-access-token': 'any_token' },
+  body: { idUser: 1, accessToken: 'ignored_body_token' }
 })
 
 interface SutTypes {

@@ -1,15 +1,12 @@
 import "server-only";
 
 import { cookies } from "next/headers";
-
-import { encrypt } from "@/app/(DataAccessLayer)/(appServices)/calls/encrypt/callEncrypt";
+import { createDemoSessionToken, SESSION_COOKIE, SESSION_DURATION_MS } from "@/lib/session";
 import { getSessionCookieOptions } from "@/lib/sessionCookie";
-import { getDemoSessionPayload } from "./demoData";
+import { FRONTEND_DEMO_MODE } from "./demoMode";
 
 export async function createDemoSession() {
-  const session = await encrypt(getDemoSessionPayload());
-  const expireAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const cookieStore = await cookies();
-
-  cookieStore.set("session", session, getSessionCookieOptions(expireAt));
+  const store = await cookies();
+  store.set(SESSION_COOKIE, createDemoSessionToken(FRONTEND_DEMO_MODE), getSessionCookieOptions(new Date(Date.now() + SESSION_DURATION_MS)));
+  store.delete("meta_oauth_token");
 }

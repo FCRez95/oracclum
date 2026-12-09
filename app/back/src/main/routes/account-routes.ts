@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { NextFunction, Request, Response, Router } from 'express'
 import { makeSignUpController } from '../factories/controllers/signup/signup-controller-factory'
 import { makeLoginController } from '../factories/controllers/login/login-controller-factory'
 import { makeLoadUserDataController } from '../factories/controllers/load-user-data/load-user-controller-factory'
@@ -22,24 +22,46 @@ import { makeActivateAccountController } from '../factories/controllers/activate
 import { makeClearAccountDataController } from '../factories/controllers/clear-account-data/clear-account-data-controller-factory'
 import { backendDemoByToken, backendDemoLogin, backendDemoResponse } from '../../demo/demo-route'
 import { backendDemoData } from '../../demo/demo-data'
+import { AccountMySqlRepository } from '../../infra/db/mysql/account/account-mysql-repository'
+import { UserConsentsMySqlRepository } from '../../infra/db/mysql/user-consents/user-consents-mysql-repository'
+import { toAccountProfile } from '../../domain/models/account-profile'
+
+const noStore = (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cache-Control', 'no-store')
+  next()
+}
 
 export default (router: Router, pool: Pool) => {
   const auth = adptMiddleware(makeAuthMiddleware(pool))
   const adminAuth = adptMiddleware(makeAuthMiddleware(pool, 'admin'))
   const userConsentsAuth = adptMiddleware(makeUserConsentsMiddleware(pool))
+  const accounts = new AccountMySqlRepository(pool)
+  const consents = new UserConsentsMySqlRepository(pool)
   
   router.post('/signup', adptRoute(makeSignUpController(pool)))
-  router.post('/login', backendDemoLogin, adptRoute(makeLoginController(pool)))
-  router.get('/session/status', (_req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store')
-    next()
-  }, auth, (_req, res) => {
+  router.post('/login', noStore, backendDemoLogin, adptRoute(makeLoginController(pool)))
+  router.get('/session/status', noStore, auth, (_req, res) => {
     res.sendStatus(204)
   })
-  router.get('/loadUserData', backendDemoByToken(() => backendDemoData.user()), adptRoute(makeLoadUserDataController(pool)))
+  router.get('/session', noStore, auth, backendDemoResponse(() => ({
+    userData: backendDemoData.user(),
+    contract: { id_user: backendDemoData.user().id, contract_signed: true }
+  })), async (req, res) => {
+    const idUser = req.body.idUser
+    const [account, consent] = await Promise.all([accounts.loadById(idUser), consents.loadUserConsents(idUser)])
+    if (!account) {
+      res.sendStatus(403)
+      return
+    }
+    res.json({
+      userData: toAccountProfile(account),
+      contract: { id_user: idUser, contract_signed: consent?.contract_signed === 1, signed_at: consent?.signed_at ?? null }
+    })
+  })
+  router.get('/loadUserData', noStore, backendDemoByToken(() => backendDemoData.user()), adptRoute(makeLoadUserDataController(pool)))
   router.post('/logout', auth, backendDemoResponse(() => backendDemoData.ok('Demo logout completed.')), adptRoute(makeLogoutController(pool)))
   router.post('/change-pass', auth, userConsentsAuth, backendDemoResponse(() => backendDemoData.ok('Demo password changed.')), adptRoute(makeChangePassController(pool)))
-  router.post('/add-taboola-info', auth, userConsentsAuth, backendDemoResponse(() => ({ tb_access_token: 'demo-taboola-token' })), adptRoute(makeAddTaboolaInfoController(pool)))
+  router.post('/add-taboola-info', auth, userConsentsAuth, backendDemoResponse(() => ({ connected: true })), adptRoute(makeAddTaboolaInfoController(pool)))
   router.post('/add-meta-info', auth, userConsentsAuth, backendDemoResponse(() => backendDemoData.ok('Demo Meta integration saved.')), adptRoute(makeAddMetaInfoController(pool)))
   router.get('/load-taboola-info', auth, userConsentsAuth, backendDemoResponse(() => backendDemoData.taboolaInfo()), adptRoute(makeLoadTaboolaAccountInfoController(pool)))
   router.get('/load-all-users', adminAuth, adptRoute(makeLoadAllUsersController(pool)))

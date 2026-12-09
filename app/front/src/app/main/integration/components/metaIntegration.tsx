@@ -3,7 +3,7 @@
 import { Button } from "@/components/Button/buttonComponent";
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { saveMetaToken, removeMetaToken, getMetaData, fetchMetaAdAccounts, consumeMetaOauthToken } from "../integrationActions";
+import { saveMetaToken, removeMetaToken, getMetaData, fetchMetaAdAccounts } from "../integrationActions";
 
 type AdAccount = { id: string; account_id: string; name: string };
 
@@ -18,30 +18,30 @@ export default function MetaIntegration() {
     const [fadingOut, setFadingOut] = useState(false);
 
     // Account selection state
-    const [pendingToken, setPendingToken] = useState<string | null>(null);
+    const [choosingAccount, setChoosingAccount] = useState(false);
     const [adAccounts, setAdAccounts] = useState<AdAccount[]>([]);
     const [selectedAccountId, setSelectedAccountId] = useState("");
     const [loadingAccounts, setLoadingAccounts] = useState(false);
     const [savingAccount, setSavingAccount] = useState(false);
     const [disconnecting, setDisconnecting] = useState(false);
 
-    const handleTokenReceived = useCallback(async (token: string) => {
-        setPendingToken(token);
+    const loadAuthorizedAccounts = useCallback(async () => {
+        setChoosingAccount(true);
         setLoadingAccounts(true);
         setLoading(false);
 
         try {
-            const result = await fetchMetaAdAccounts(token);
+            const result = await fetchMetaAdAccounts();
             if (result.success && result.adAccounts.length > 0) {
                 setAdAccounts(result.adAccounts);
                 setSelectedAccountId(result.adAccounts[0].account_id);
             } else {
                 setOauthError(result.message || "Nenhuma conta de anúncio encontrada.");
-                setPendingToken(null);
+                setChoosingAccount(false);
             }
         } catch (err) {
             setOauthError("Erro ao buscar contas de anúncio.");
-            setPendingToken(null);
+            setChoosingAccount(false);
             console.error("Error fetching ad accounts:", err);
         } finally {
             setLoadingAccounts(false);
@@ -56,13 +56,7 @@ export default function MetaIntegration() {
 
         if (success === 'true') {
             (async () => {
-                const result = await consumeMetaOauthToken();
-                if (result.success && result.token) {
-                    await handleTokenReceived(result.token);
-                } else {
-                    setOauthError(result.message || "Token de autorizacao nao encontrado.");
-                    setLoading(false);
-                }
+                await loadAuthorizedAccounts();
                 router.replace('/main/integration?tab=meta');
             })();
         } else if (error) {
@@ -70,10 +64,10 @@ export default function MetaIntegration() {
             setLoading(false);
             router.replace('/main/integration?tab=meta');
         }
-    }, [searchParams, router, handleTokenReceived]);
+    }, [searchParams, router, loadAuthorizedAccounts]);
 
     async function handleSaveAccount() {
-        if (!pendingToken || !selectedAccountId) return;
+        if (!choosingAccount || !selectedAccountId) return;
 
         const account = adAccounts.find(a => a.account_id === selectedAccountId);
         if (!account) return;
@@ -82,13 +76,11 @@ export default function MetaIntegration() {
         setOauthError(null);
 
         try {
-            const result = await saveMetaToken(pendingToken, [
-                { account_id: account.account_id, name: account.name },
-            ]);
+            const result = await saveMetaToken(account.account_id);
             if (result.success) {
                 setOauthSuccess(result.message || "Dados do Meta salvos com sucesso!");
                 setIsConnected(true);
-                setPendingToken(null);
+                setChoosingAccount(false);
                 setAdAccounts([]);
                 setTimeout(() => {
                     setFadingOut(true);
@@ -156,7 +148,7 @@ export default function MetaIntegration() {
         (async () => {
             try {
                 const data = await getMetaData();
-                if (data.success && data.metaData?.metaAdsToken) {
+                if (data.success && data.metaData?.connected) {
                     setIsConnected(true);
                 }
             } catch (err) {
@@ -187,10 +179,10 @@ export default function MetaIntegration() {
 
             <div className="flex flex-col gap-medium">
                 {/* State: token generated, picking account */}
-                {pendingToken && !isConnected && (
+                {choosingAccount && !isConnected && (
                     <>
                         <div className="px-small py-extra-small border border-text-success rounded-small">
-                            <p className="text-text-success">Token gerado</p>
+                            <p className="text-text-success">Autorização recebida</p>
                         </div>
 
                         {loadingAccounts ? (
@@ -224,7 +216,7 @@ export default function MetaIntegration() {
                 )}
 
                 {/* State: disconnected */}
-                {!pendingToken && !isConnected && (
+                {!choosingAccount && !isConnected && (
                     <>
                         <p>Conecte sua conta do Facebook para acessar dados do Meta Ads</p>
                         <Button

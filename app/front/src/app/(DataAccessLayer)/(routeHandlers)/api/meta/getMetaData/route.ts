@@ -1,72 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ExternalURL } from "@/utils/apiRouter";
-import { isDemoAccessToken } from "@/demo/demoMode";
+import { backendIntegration } from "@/lib/integration-api";
+import { SESSION_COOKIE, verifySession } from "@/lib/session";
+import { isFrontendMockDemoSession } from "@/demo/demoMode";
+import { getDemoMetaAdAccounts } from "@/demo/demoData";
+import { upstreamErrorResponse } from "@/app/(DataAccessLayer)/(routeHandlers)/api/errorResponses";
 
 export async function GET(request: NextRequest) {
+  const session = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);
+  if (isFrontendMockDemoSession(session)) {
+    const allowed_accounts = getDemoMetaAdAccounts().map(({ account_id, name }) => ({ account_id, name }));
+    return NextResponse.json({ success: true, data: { connected: true, allowed_accounts } });
+  }
+  const accessToken = session?.accessToken ?? request.headers.get("authorization")?.split(" ")[1];
+  if (!accessToken) return upstreamErrorResponse("Authorization token is missing.", 401);
+
   try {
-    const authHeader = request.headers.get("Authorization");
-    const accessToken = authHeader?.split(" ")[1];
-
-    if (!accessToken) {
-      return NextResponse.json(
-        { message: "Authorization token is missing." },
-        { status: 401 }
-      );
-    }
-
-    if (isDemoAccessToken(accessToken)) {
-      return NextResponse.json(
-        {
-          success: true,
-          data: {
-            meta_access_token: "demo-meta-token",
-            allowed_accounts: [
-              { account_id: "1234567890", name: "Oracclum Demo Ads" },
-              { account_id: "9876543210", name: "Scale Lab Demo" },
-            ],
-          },
-        },
-        { status: 200 }
-      );
-    }
-
-    const backendResponse = await fetch(
-      `${ExternalURL}/load-meta-info`,
-      {
-        method: "GET",
-        headers: {
-          "x-access-token": accessToken,
-          "Content-Type": "application/json",
-        },
-        cache: "no-store",
-      }
-    );
-
-    if (backendResponse.status === 204) {
-      return NextResponse.json(
-        { success: true, data: { meta_access_token: null } },
-        { status: 200 }
-      );
-    }
-
-    if (!backendResponse.ok) {
-      return NextResponse.json(
-        { success: true, data: { meta_access_token: null } },
-        { status: 200 }
-      );
-    }
-
-    const backendData = await backendResponse.json();
-
-    return NextResponse.json(
-      { success: true, data: backendData },
-      { status: 200 }
-    );
-  } catch (error) {
-    console.error("Error fetching Meta data:", error);
-    return NextResponse.json(
-      { success: true, data: { meta_access_token: null } },
-      { status: 200 }
-    );
+    const response = await backendIntegration("load-meta-info", accessToken);
+    if (!response.ok) return upstreamErrorResponse("Failed to load Meta status.", response.status);
+    const data = response.status === 204 ? null : await response.json();
+    const allowed_accounts = Array.isArray(data?.allowed_accounts)
+      ? data.allowed_accounts.map(({ account_id, name }: { account_id: string; name: string }) => ({ account_id, name }))
+      : [];
+    return NextResponse.json({ success: true, data: { connected: data?.connected === true, allowed_accounts } }, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch {
+    return upstreamErrorResponse("Failed to load Meta status.", 502);
   }
 }

@@ -22,6 +22,8 @@ The backend reads configuration from process environment variables and from a lo
 | `CLICK_AUTH_API_BASE_URL` | no | campaign workflows | Admin `click_auth` endpoint for the restored ingestion service. Defaults to `http://localhost:8080/admin/clickauth`. |
 | `META_CLICK_AUTH_API_BASE_URL` | no | campaign workflows | Optional separate admin `click_auth` endpoint for Meta ingestion. Defaults to `CLICK_AUTH_API_BASE_URL`. |
 | `CLICK_AUTH_ADMIN_TOKEN` | maybe | campaign workflows | Bearer token sent to ingestion admin routes. Set this to the ingestion service `ADMIN_TOKEN` when those routes are enabled. |
+| `PROVIDER_CREDENTIALS_KEY` | yes for real integrations and migration | backend | A dedicated random 32-byte key encoded in standard Base64. Keep it in the backend secret store. |
+| `INTERNAL_INTEGRATIONS_SECRET` | yes for real integrations | backend and Next.js server | The same random server credential on both services. Generate it separately from the storage key and session secrets. |
 | `DB_HOST` | yes for prod start | `npm start` | MySQL host for compiled/prod-like runtime. |
 | `DB_PORT` | no | `npm start` | MySQL port. Defaults to `3306`. |
 | `DB_USER` | yes for prod start | `npm start` | MySQL username. |
@@ -52,6 +54,6 @@ x-access-token: <token returned by /api/login>
 
 ## Provider Credentials
 
-Taboola and Meta credentials are stored through API workflows and persisted in MySQL. They are not represented as static environment variables in this backend.
+Taboola credentials, Meta access tokens, and Meta Pixel tokens are encrypted in MySQL. The backend decrypts them for provider work. The Next.js server authenticates to internal integration routes and presents the user's active session. See the [credential and session rollout](./database/README.md#credential-and-session-rollout) for an existing database.
 
 Campaign creation, account activation, account deactivation, and account data deletion also synchronize `click_auth` mappings with the ingestion service admin endpoint. In local portfolio runs, point `CLICK_AUTH_API_BASE_URL` at `services/tbl-ingestion-api` and set `CLICK_AUTH_ADMIN_TOKEN` to the same value as that service's `ADMIN_TOKEN`.

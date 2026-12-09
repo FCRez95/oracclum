@@ -1,174 +1,98 @@
-/* eslint-disable no-undef */
-import { AccountMySqlRepository } from './account-mysql-repository'
-import env from '../../../../main/config/env'
-import { connection } from '../../../../main/config/app'
+import { randomUUID } from 'node:crypto'
 import mysql from 'mysql2'
-import { insertOne, getOne } from '../mysql-helper'
+import env from '../../../../main/config/env'
+import { issueSessionToken, hashSessionToken } from '../../../../utils/session-token'
+import { unsealProviderCredential } from '../../../cryptography/provider-credentials'
+import { AccountMySqlRepository } from './account-mysql-repository'
+import { deleteById, getOne } from '../mysql-helper'
 
-describe('Account Mysql Repository', () => {
-  afterAll(async () => {
-    connection.end()
-    testConnection.end()
-  })
+describe('Account MySQL Repository', () => {
+  const pool = mysql.createPool(env.dbTest)
+  const sut = new AccountMySqlRepository(pool)
+  const createdIds: number[] = []
 
-  const testConnection = mysql.createPool(env.dbTest)
-  const sut = new AccountMySqlRepository(testConnection)
-
-  test('Should return an account on add success', async () => {
+  async function createAccount () {
     const account = await sut.add({
-      name: 'any_name',
-      email: 'any_mail@email.com',
-      password: 'any_password',
-      user_type: 'any_role'
-    })
-    expect(account).toBeTruthy()
-    expect(account.id).toBeTruthy()
-    expect(account.name).toBe('any_name')
-    expect(account.email).toBe('any_mail@email.com')
-    expect(account.password).toBe('any_password')
-  })
-
-  test('Should revoke the stored token on changePassword and block a login verified with the old hash', async () => {
-    const us = await insertOne(testConnection, 'Users', {
-      name: 'token_name',
-      email: 'token_mail33@email.com',
-      password: 'token_password',
+      name: 'Repository fixture',
+      email: randomUUID() + '@example.test',
+      password: 'fixture_hash',
       cpfcnpj: '',
       phone: '',
-      access_token: 'old_token',
-      user_type: 'any_role'
+      user_type: 'trial'
     })
+    createdIds.push(account.id)
+    return account
+  }
 
-    await expect(sut.changePassword(us.insertId, 'token_password', 'hashed_pass')).resolves.toBe(true)
-    await expect(sut.changePassword(us.insertId, 'token_password', 'other_hash')).resolves.toBe(false)
-    await expect(sut.updateAccessTokenIfPasswordMatches(us.insertId, 'stale_login_token', 'token_password')).resolves.toBe(false)
+  afterEach(async () => {
+    for (const id of createdIds.splice(0)) await deleteById(pool, 'Users', 'id', id)
+    jest.restoreAllMocks()
+  })
+  afterAll(async () => { await pool.promise().end() })
 
-    const updatedAccount = await getOne(testConnection, 'Users', 'email', 'token_mail33@email.com')
-    expect(updatedAccount[0].password).toBe('hashed_pass')
-    expect(updatedAccount[0].access_token).toBeNull()
+  test('adds an account and loads it by email', async () => {
+    const account = await createAccount()
+    expect(account.id).toBeTruthy()
+    expect(await sut.loadByEmail(account.email)).toMatchObject({ ...account, allow_clicks: 1 })
+    expect(await sut.loadByEmail('missing@example.test')).toBeFalsy()
   })
 
-  test('Should return an account on loadByEmail success', async () => {
-    await insertOne(testConnection, 'Users', {
-      name: 'any_name',
-      email: 'any_mail@email.com',
-      password: 'any_password',
-      user_type: 'any_role'
-    })
-    const loadedAccount = await sut.loadByEmail('any_mail@email.com')
-    expect(loadedAccount).toBeTruthy()
-    expect(loadedAccount.id).toBeTruthy()
-    expect(loadedAccount.name).toBe('any_name')
-    expect(loadedAccount.email).toBe('any_mail@email.com')
-    expect(loadedAccount.password).toBe('any_password')
+  test('stores the digest of its active token and checks the requested role', async () => {
+    const account = await createAccount()
+    const token = issueSessionToken()
+    expect(await sut.updateAccessTokenIfPasswordMatches(account.id, token, account.password)).toBe(true)
+    const [stored] = await getOne(pool, 'Users', 'id', account.id)
+    expect(stored.access_token).toBe(hashSessionToken(token))
+    expect(await sut.loadByToken(token)).toMatchObject({ ...account, allow_clicks: 1 })
+    expect(await sut.loadByToken(token, 'trial')).toMatchObject({ ...account, allow_clicks: 1 })
+    expect(await sut.loadByToken(token, 'admin')).toBeNull()
   })
 
-  test('Should return null if loadByEmail fails', async () => {
-    const loadedAccount = await sut.loadByEmail('invalid_mail@email.com')
-    expect(loadedAccount).toBeFalsy()
+  test('clears the active session on password change and rejects a concurrent login using the old hash', async () => {
+    const account = await createAccount()
+    const token = issueSessionToken()
+    await expect(sut.updateAccessTokenIfPasswordMatches(account.id, token, account.password)).resolves.toBe(true)
+
+    await expect(sut.changePassword(account.id, account.password, 'replacement_hash')).resolves.toBe(true)
+    await expect(sut.changePassword(account.id, account.password, 'stale_replacement')).resolves.toBe(false)
+    await expect(sut.updateAccessTokenIfPasswordMatches(account.id, issueSessionToken(), account.password)).resolves.toBe(false)
+    expect(await sut.loadByToken(token)).toBeNull()
+
+    const [stored] = await getOne(pool, 'Users', 'id', account.id)
+    expect(stored.password).toBe('replacement_hash')
+    expect(stored.access_token).toBeNull()
+    expect(stored.access_token_expires_at).toBeNull()
   })
 
-  test('Should update the account accessToken with updateAccessToken success', async () => {
-    const us = await insertOne(testConnection, 'Users', {
-      name: 'token_name',
-      email: 'token_mail@email.com',
-      password: 'token_password',
-      user_type: 'any_role'
-    })
+  test('leaves a newer session active when the previous token logs out', async () => {
+    const account = await createAccount()
+    const old = issueSessionToken()
+    const current = issueSessionToken()
+    await sut.updateAccessTokenIfPasswordMatches(account.id, old, account.password)
+    await sut.updateAccessTokenIfPasswordMatches(account.id, current, account.password)
 
-    const createdAccount = await getOne(testConnection, 'Users', 'email', 'token_mail@email.com')
-    expect(createdAccount[0].accessToken).toBeFalsy()
-    await sut.updateAccessToken(createdAccount[0].id, 'generated_token')
-    const updatedAccount = await getOne(testConnection, 'Users', 'email', 'token_mail@email.com')
-    expect(updatedAccount[0].access_token).toBe('generated_token')
+    await sut.revokeAccessToken(account.id, old)
+    expect(await sut.loadByToken(current)).toMatchObject({ ...account, allow_clicks: 1 })
+    await sut.revokeAccessToken(account.id, current)
+    expect(await sut.loadByToken(current)).toBeNull()
   })
 
-  test('Should return an account on loadByToken success without role', async () => {
-    await insertOne(testConnection, 'Users', {
-      name: 'any_name',
-      email: 'any_mail@email.com',
-      password: 'any_password',
-      user_type: 'any_role',
-      access_token: 'any_tokenn1'
-    })
+  test('stores the Taboola connection securely', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, PROVIDER_CREDENTIALS_KEY: Buffer.alloc(32, 17).toString('base64') })
+    const account = await createAccount()
+    const credentials = { accoutId: randomUUID(), clientId: 'fixture-id', clientSecret: 'fixture-secret' }
+    await sut.addTaboolaInfo(account.id, credentials, 'fixture-provider-token')
 
-    const loadedAccount = await sut.loadByToken('any_tokenn1')
-    expect(loadedAccount).toBeTruthy()
-    expect(loadedAccount.id).toBeTruthy()
-    expect(loadedAccount.name).toBe('any_name')
-    expect(loadedAccount.email).toBe('any_mail@email.com')
-    expect(loadedAccount.password).toBe('any_password')
+    const [stored] = await getOne(pool, 'Users', 'id', account.id)
+    expect(stored.taboola_info).toMatch(/^enc:v1\./)
+    expect(JSON.parse(unsealProviderCredential(stored.taboola_info, 'taboola_info', account.id))).toEqual(credentials)
+    expect(unsealProviderCredential(stored.taboola_access_token, 'taboola_access_token', account.id)).toBe('fixture-provider-token')
   })
 
-  test('Should return null on loadByToken with role different from userType', async () => {
-    await insertOne(testConnection, 'Users', {
-      name: 'any_name',
-      email: 'any_mail@email.com',
-      password: 'any_password',
-      access_token: 'any_token',
-      user_type: 'any_role'
-    })
-
-    const loadedAccount = await sut.loadByToken('any_token', 'admin')
-    expect(loadedAccount).toBeNull()
-  })
-
-  test('Should return an account on loadByToken success with role', async () => {
-    const us = await insertOne(testConnection, 'Users', {
-      name: 'any_name',
-      email: 'any_mail@email.com',
-      password: 'any_password',
-      access_token: 'token_testingss',
-      user_type: 'role'
-    })
-    const loadedAccount = await sut.loadByToken('token_testingss', 'role')
-    expect(loadedAccount).toBeTruthy()
-    expect(loadedAccount.id).toBeTruthy()
-    expect(loadedAccount.name).toBe('any_name')
-    expect(loadedAccount.email).toBe('any_mail@email.com')
-    expect(loadedAccount.password).toBe('any_password')
-    expect(loadedAccount.user_type).toBe('role')
-  })
-
-  test('Should update the account taboola_info with addTaboolaInfo success', async () => {
-    const us = await insertOne(testConnection, 'Users', {
-      name: 'token_name',
-      email: 'token_mail@email.com',
-      password: 'token_password',
-      user_type: 'any_role'
-    })
-
-    const createdAccount = await getOne(testConnection, 'Users', 'email', 'token_mail@email.com')
-    expect(createdAccount[0].taboola_info).toBeFalsy()
-    await sut.addTaboolaInfo(createdAccount[0].id, 'encrypted_info')
-    const updatedAccount = await getOne(testConnection, 'Users', 'email', 'token_mail@email.com')
-    expect(updatedAccount[0].taboola_info).toBe('encrypted_info')
-  })
-
-  test('Should return all accounts on LoadAccounts success', async () => {
-    await insertOne(testConnection, 'Users', {
-      name: 'all_accounts1',
-      email: 'all_accounts1@email.com',
-      password: 'token_password',
-      user_type: 'any_role'
-    })
-
-    await insertOne(testConnection, 'Users', {
-      name: 'all_accounts2',
-      email: 'all_accounts2@email.com',
-      password: 'token_password',
-      user_type: 'any_role'
-    })
-
-    await insertOne(testConnection, 'Users', {
-      name: 'all_accounts3',
-      email: 'all_accounts3@email.com',
-      password: 'token_password',
-      user_type: 'any_role'
-    })
-
-    const allAcc = await sut.loadAccounts()
-    expect(allAcc).toBeTruthy()
-    expect(allAcc.length).toBeGreaterThan(2)
+  test('lists accounts using the existing summary view', async () => {
+    const account = await createAccount()
+    expect(await sut.loadAccounts()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: account.id, email: account.email, name: account.name })
+    ]))
   })
 })

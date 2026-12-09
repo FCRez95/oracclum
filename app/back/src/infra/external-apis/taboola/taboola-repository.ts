@@ -1,3 +1,6 @@
+import { AccountModel } from "../../../domain/models/account";
+import { TaboolaCredentials } from "../../../domain/models/taboola-account-info";
+import { readProviderToken, readTaboolaCredentials } from "../../cryptography/provider-credentials";
 import { Decrypter } from "../../../data/protocols/criptography/decrypter";
 import {
   ExternalInfo,
@@ -32,36 +35,49 @@ export class TaboolaRepository
     this.decrypter = decrypter;
   }
 
-  async createAccessToken(
-    id_user: number,
-    decryptedTaboola: any
-  ): Promise<string> {
-    const encodedParams = new URLSearchParams();
-
-    encodedParams.set("client_id", decryptedTaboola.clientId);
-    encodedParams.set("client_secret", decryptedTaboola.clientSecret);
-    encodedParams.set("grant_type", "client_credentials");
-
-    const url = "https://backstage.taboola.com/backstage/oauth/token";
-    const options = {
+  async requestAccessToken(credentials: TaboolaCredentials): Promise<string> {
+    const body = new URLSearchParams({
+      client_id: credentials.clientId,
+      client_secret: credentials.clientSecret,
+      grant_type: "client_credentials"
+    });
+    const response = await fetch("https://backstage.taboola.com/backstage/oauth/token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: encodedParams,
-    };
+      body,
+      redirect: "error",
+      signal: AbortSignal.timeout(this.ABORT_TIMEOUT)
+    });
+    if (!response.ok) throw new Error("Taboola token request failed");
 
-    let accessToken: string;
-    await fetch(url, options)
-      .then((res) => res.json())
-      .then(async (json) => {
-        accessToken = json.access_token;
-        await this.accountMySqlRepository.updateById(
-          id_user,
-          "taboola_access_token",
-          json.access_token
-        );
-      })
-      .catch(() => undefined);
+    const { access_token } = await response.json();
+    if (typeof access_token !== "string" || !access_token) throw new Error("Taboola token response was invalid");
+    return access_token;
+  }
+
+  private async refreshAccessToken(user: AccountModel, credentials: TaboolaCredentials): Promise<string> {
+    const accessToken = await this.requestAccessToken(credentials);
+    if (!(await this.accountMySqlRepository.saveTaboolaAccessToken(user.id, accessToken, user.taboola_info))) {
+      throw new Error("Taboola credentials changed during token refresh");
+    }
     return accessToken;
+  }
+
+  private async getAccessToken(user: AccountModel, credentials: TaboolaCredentials): Promise<string> {
+    return readProviderToken(user.taboola_access_token, "taboola_access_token", user.id)
+      || this.refreshAccessToken(user, credentials);
+  }
+
+  async loadCredentials(idUser: number, refresh: boolean): Promise<{ accountId: string; accessToken: string } | null> {
+    const user = await this.accountMySqlRepository.loadById(idUser);
+    if (!user?.taboola_info) return null;
+
+    const credentials = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = refresh
+      ? await this.refreshAccessToken(user, credentials)
+      : await this.getAccessToken(user, credentials);
+
+    return { accountId: credentials.accoutId, accessToken };
   }
 
   async getExternalData(
@@ -75,13 +91,8 @@ export class TaboolaRepository
       return [];
     }
 
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const today = new Date();
     today.setHours(today.getHours() - 3);
@@ -97,7 +108,7 @@ export class TaboolaRepository
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
     };
 
@@ -124,10 +135,7 @@ export class TaboolaRepository
       let response = await fetch(url, { ...options, signal });
 
       if (response.status === 401) {
-        const newToken = await this.createAccessToken(
-          id_user,
-          decryptedTaboola
-        );
+        const newToken = await this.refreshAccessToken(user, decryptedTaboola);
         options.headers.authorization = `Bearer ${newToken}`;
         response = await fetch(url, { ...options, signal });
       } else if (response.status === 429) {
@@ -180,18 +188,13 @@ export class TaboolaRepository
       return [];
     }
 
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
     };
 
@@ -205,10 +208,7 @@ export class TaboolaRepository
       let response = await fetch(url, { ...options, signal });
 
       if (response.status === 401) {
-        const newToken = await this.createAccessToken(
-          id_user,
-          decryptedTaboola
-        );
+        const newToken = await this.refreshAccessToken(user, decryptedTaboola);
         options.headers.authorization = `Bearer ${newToken}`;
         response = await fetch(url, { ...options, signal });
       } else if (response.status === 429) {
@@ -267,13 +267,8 @@ export class TaboolaRepository
       };
     }
 
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const today = new Date();
     today.setHours(today.getHours() - 3);
@@ -289,7 +284,7 @@ export class TaboolaRepository
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
     };
 
@@ -316,10 +311,7 @@ export class TaboolaRepository
       let response = await fetch(url, { ...options, signal });
 
       if (response.status === 401) {
-        const newToken = await this.createAccessToken(
-          id_user,
-          decryptedTaboola
-        );
+        const newToken = await this.refreshAccessToken(user, decryptedTaboola);
         options.headers.authorization = `Bearer ${newToken}`;
         response = await fetch(url, { ...options, signal });
       }
@@ -371,18 +363,13 @@ export class TaboolaRepository
       };
     }
 
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
     };
 
@@ -396,10 +383,7 @@ export class TaboolaRepository
       let response = await fetch(url, { ...options, signal });
 
       if (response.status === 401) {
-        const newToken = await this.createAccessToken(
-          id_user,
-          decryptedTaboola
-        );
+        const newToken = await this.refreshAccessToken(user, decryptedTaboola);
         options.headers.authorization = `Bearer ${newToken}`;
         response = await fetch(url, { ...options, signal });
       }
@@ -439,13 +423,8 @@ export class TaboolaRepository
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.taboola_info) return [];
 
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const today = new Date();
     today.setHours(today.getHours() - 3);
@@ -480,7 +459,7 @@ export class TaboolaRepository
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
       signal,
     };
@@ -489,10 +468,7 @@ export class TaboolaRepository
       let response = await fetch(url, options);
 
       if (response.status === 401) {
-        const newToken = await this.createAccessToken(
-          id_user,
-          decryptedTaboola
-        );
+        const newToken = await this.refreshAccessToken(user, decryptedTaboola);
         options.headers.authorization = `Bearer ${newToken}`;
         response = await fetch(url, options);
       }
@@ -529,14 +505,9 @@ export class TaboolaRepository
     dateRange: { startDate: string; endDate: string }
   ): Promise<ExternalAdInfo[]> {
     const user = await this.accountMySqlRepository.loadById(id_user);
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
 
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const url = `https://backstage.taboola.com/backstage/api/1.0/${decryptedTaboola.accoutId}/reports/top-campaign-content/dimensions/item_breakdown?start_date=${dateRange.startDate}&end_date=${dateRange.endDate}&campaign=${id_campaign_taboola}`;
 
@@ -547,7 +518,7 @@ export class TaboolaRepository
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
       signal,
     };
@@ -556,10 +527,7 @@ export class TaboolaRepository
       let response = await fetch(url, options);
 
       if (response.status === 401) {
-        const newToken = await this.createAccessToken(
-          id_user,
-          decryptedTaboola
-        );
+        const newToken = await this.refreshAccessToken(user, decryptedTaboola);
         options.headers.authorization = `Bearer ${newToken}`;
         response = await fetch(url, options);
       }
@@ -602,11 +570,9 @@ export class TaboolaRepository
     days: number
   ): Promise<ExternalAdInfo> {
     const user = await this.accountMySqlRepository.loadById(id_user);
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
 
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(id_user, decryptedTaboola);
-    }
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const today = new Date();
     today.setHours(today.getHours() - 3);
@@ -638,7 +604,7 @@ export class TaboolaRepository
     const options = {
       method: 'GET',
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`
+        authorization: `Bearer ${accessToken}`
       }
     };
 
@@ -650,7 +616,7 @@ export class TaboolaRepository
       let response = await fetch(url, { ...options, signal });
 
       if (response.status === 401) {
-        const newToken = await this.createAccessToken(id_user, decryptedTaboola);
+        const newToken = await this.refreshAccessToken(user, decryptedTaboola);
         options.headers.authorization = `Bearer ${newToken}`;
         response = await fetch(url, { ...options, signal });
       }
@@ -688,18 +654,16 @@ export class TaboolaRepository
     dateRange: { startDate: string; endDate: string }
   ): Promise<ExternalAdInfo> {
     const user = await this.accountMySqlRepository.loadById(id_user);
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
 
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(id_user, decryptedTaboola);
-    }
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const url = `https://backstage.taboola.com/backstage/api/1.0/${decryptedTaboola.accoutId}/reports/top-campaign-content/dimensions/item_breakdown?start_date=${dateRange.startDate}&end_date=${dateRange.endDate}&campaign=${id_campaign_taboola}`;
 
     const options = {
       method: 'GET',
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`
+        authorization: `Bearer ${accessToken}`
       }
     };
 
@@ -711,7 +675,7 @@ export class TaboolaRepository
       let response = await fetch(url, { ...options, signal });
 
       if (response.status === 401) {
-        const newToken = await this.createAccessToken(id_user, decryptedTaboola);
+        const newToken = await this.refreshAccessToken(user, decryptedTaboola);
         options.headers.authorization = `Bearer ${newToken}`;
         response = await fetch(url, { ...options, signal });
       }
@@ -748,13 +712,8 @@ export class TaboolaRepository
     days: number
   ): Promise<ExternalSiteInfo[]> {
     const user = await this.accountMySqlRepository.loadById(id_user);
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
     const today = new Date();
     today.setHours(today.getHours() - 3);
     const month =
@@ -767,7 +726,7 @@ export class TaboolaRepository
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
     };
 
@@ -786,10 +745,7 @@ export class TaboolaRepository
         .then(async (res) => {
           let response = res;
           if (res.status === 401) {
-            let newToken = await this.createAccessToken(
-              id_user,
-              decryptedTaboola
-            );
+            let newToken = await this.refreshAccessToken(user, decryptedTaboola);
             options.headers.authorization = `Bearer ${newToken}`;
 
             response = await fetch(url, { ...options, signal });
@@ -838,10 +794,7 @@ export class TaboolaRepository
         .then(async (res) => {
           let response = res;
           if (res.status === 401) {
-            let newToken = await this.createAccessToken(
-              id_user,
-              decryptedTaboola
-            );
+            let newToken = await this.refreshAccessToken(user, decryptedTaboola);
             options.headers.authorization = `Bearer ${newToken}`;
 
             response = await fetch(url, { ...options, signal });
@@ -879,10 +832,7 @@ export class TaboolaRepository
         .then(async (res) => {
           let response = res;
           if (res.status === 401) {
-            let newToken = await this.createAccessToken(
-              id_user,
-              decryptedTaboola
-            );
+            let newToken = await this.refreshAccessToken(user, decryptedTaboola);
             options.headers.authorization = `Bearer ${newToken}`;
 
             response = await fetch(url, { ...options, signal });
@@ -934,10 +884,7 @@ export class TaboolaRepository
         .then(async (res) => {
           let response = res;
           if (res.status === 401) {
-            let newToken = await this.createAccessToken(
-              id_user,
-              decryptedTaboola
-            );
+            let newToken = await this.refreshAccessToken(user, decryptedTaboola);
             options.headers.authorization = `Bearer ${newToken}`;
 
             response = await fetch(url, { ...options, signal });
@@ -976,19 +923,14 @@ export class TaboolaRepository
     dateRange: { startDate: string; endDate: string }
   ): Promise<ExternalSiteInfo[]> {
     const user = await this.accountMySqlRepository.loadById(id_user);
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
 
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
     };
 
@@ -1010,10 +952,7 @@ export class TaboolaRepository
       .then(async (res) => {
         let response = res;
         if (res.status === 401) {
-          let newToken = await this.createAccessToken(
-            id_user,
-            decryptedTaboola
-          );
+          let newToken = await this.refreshAccessToken(user, decryptedTaboola);
           options.headers.authorization = `Bearer ${newToken}`;
 
           response = await fetch(url, { ...options, signal });
@@ -1052,13 +991,8 @@ export class TaboolaRepository
     days: number
   ): Promise<ExternalSiteInfo> {
     const user = await this.accountMySqlRepository.loadById(id_user);
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
     const today = new Date();
     today.setHours(today.getHours() - 3);
     const month =
@@ -1071,7 +1005,7 @@ export class TaboolaRepository
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
     };
 
@@ -1091,10 +1025,7 @@ export class TaboolaRepository
         .then(async (res) => {
           let response = res;
           if (res.status === 401) {
-            let newToken = await this.createAccessToken(
-              id_user,
-              decryptedTaboola
-            );
+            let newToken = await this.refreshAccessToken(user, decryptedTaboola);
             options.headers.authorization = `Bearer ${newToken}`;
 
             response = await fetch(url, { ...options, signal });
@@ -1143,10 +1074,7 @@ export class TaboolaRepository
         .then(async (res) => {
           let response = res;
           if (res.status === 401) {
-            let newToken = await this.createAccessToken(
-              id_user,
-              decryptedTaboola
-            );
+            let newToken = await this.refreshAccessToken(user, decryptedTaboola);
             options.headers.authorization = `Bearer ${newToken}`;
 
             response = await fetch(url, { ...options, signal });
@@ -1184,10 +1112,7 @@ export class TaboolaRepository
         .then(async (res) => {
           let response = res;
           if (res.status === 401) {
-            let newToken = await this.createAccessToken(
-              id_user,
-              decryptedTaboola
-            );
+            let newToken = await this.refreshAccessToken(user, decryptedTaboola);
             options.headers.authorization = `Bearer ${newToken}`;
 
             response = await fetch(url, { ...options, signal });
@@ -1239,10 +1164,7 @@ export class TaboolaRepository
         .then(async (res) => {
           let response = res;
           if (res.status === 401) {
-            let newToken = await this.createAccessToken(
-              id_user,
-              decryptedTaboola
-            );
+            let newToken = await this.refreshAccessToken(user, decryptedTaboola);
             options.headers.authorization = `Bearer ${newToken}`;
 
             response = await fetch(url, { ...options, signal });
@@ -1283,18 +1205,13 @@ export class TaboolaRepository
   ): Promise<ExternalSiteInfo> {
     const user = await this.accountMySqlRepository.loadById(id_user);
 
-    const decryptedTaboola = await this.decrypter.decrypt(user.taboola_info);
-    if (!user.taboola_access_token) {
-      user.taboola_access_token = await this.createAccessToken(
-        id_user,
-        decryptedTaboola
-      );
-    }
+    const decryptedTaboola = await readTaboolaCredentials(user.taboola_info, user.id, this.decrypter);
+    const accessToken = await this.getAccessToken(user, decryptedTaboola);
 
     const options = {
       method: "GET",
       headers: {
-        authorization: `Bearer ${user.taboola_access_token}`,
+        authorization: `Bearer ${accessToken}`,
       },
     };
 
@@ -1316,10 +1233,7 @@ export class TaboolaRepository
       .then(async (res) => {
         let response = res;
         if (res.status === 401) {
-          let newToken = await this.createAccessToken(
-            id_user,
-            decryptedTaboola
-          );
+          let newToken = await this.refreshAccessToken(user, decryptedTaboola);
           options.headers.authorization = `Bearer ${newToken}`;
 
           response = await fetch(url, { ...options, signal });

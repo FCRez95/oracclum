@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { verifyActiveSession } from "@/lib/session";
+import { SESSION_COOKIE, verifyActiveSession } from "@/lib/session";
 import { allowedOrigins } from "@/config/appConfig";
 
 const protectedRoutes = ["/main/"];
@@ -60,7 +60,14 @@ export async function proxy(req: NextRequest) {
 
   if (!isProtectedRoute && !isLoginRoute) return NextResponse.next();
 
-  const cookie = (await cookies()).get("session")?.value;
+  const cookie = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (cookie?.startsWith("eyJ")) {
+    const response = isProtectedRoute
+      ? NextResponse.redirect(new URL("/login", req.nextUrl.origin))
+      : NextResponse.next();
+    response.cookies.delete(SESSION_COOKIE);
+    return response;
+  }
   const session = await verifyActiveSession(cookie);
 
   if (isProtectedRoute && !session) {
@@ -70,10 +77,7 @@ export async function proxy(req: NextRequest) {
   if (session) {
     // Admin route protection
     if (isAdminRoute) {
-      const userData = typeof session.userData === "string"
-        ? JSON.parse(session.userData)
-        : session.userData;
-      if (userData?.user_type !== "admin") {
+      if (session.userData.user_type !== "admin") {
         return NextResponse.redirect(new URL("/main/campaign", req.nextUrl.origin));
       }
     }

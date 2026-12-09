@@ -19,7 +19,7 @@ Response examples below describe the intended shape. Some legacy controllers ret
 - Auth: public
 - Purpose: create a new account.
 - Body: `name`, `email`, `password`, `passwordConfirmation`, optional account profile fields.
-- Success: created account model.
+- Success: allowlisted account profile.
 - Errors: validation error, email already in use, server error.
 
 ### `POST /login`
@@ -27,7 +27,7 @@ Response examples below describe the intended shape. Some legacy controllers ret
 - Auth: public
 - Purpose: authenticate an account.
 - Body: `email`, `password`.
-- Success: `{ "accessToken": "..." }`.
+- Success: `{ "accessToken": "..." }` containing an opaque session ID that expires after seven days.
 - Errors: validation error, unauthorized credentials, server error.
 
 ### `POST /logout`
@@ -42,8 +42,13 @@ Response examples below describe the intended shape. Some legacy controllers ret
 - Auth: token validated by controller
 - Purpose: load the account associated with `x-access-token`.
 - Headers: `x-access-token`.
-- Success: account model.
+- Success: `id`, `name`, `email`, `user_type`, `allow_clicks`, `cpfcnpj`, and `phone`.
 - Errors: unauthorized when token is missing or invalid.
+
+### `GET /session`
+
+- Auth: token
+- Success: the active session's allowlisted profile as `userData` and consent status as `contract`.
 
 ### `GET /load-enriched-user-data`
 
@@ -88,7 +93,7 @@ Response examples below describe the intended shape. Some legacy controllers ret
 
 - Auth: Auth + consent
 - Purpose: change the authenticated user's password.
-- Body: `newPassword`.
+- Body: `currentPassword` and `newPassword`.
 - Success: confirmation string.
 
 ## Provider Integrations
@@ -98,13 +103,13 @@ Response examples below describe the intended shape. Some legacy controllers ret
 - Auth: Auth + consent
 - Purpose: save Taboola account credentials/configuration.
 - Body: `accountId`, `clientId`, `clientSecret`.
-- Success: saved integration result.
+- Success: `{ "connected": true }`.
 
 ### `GET /load-taboola-info`
 
 - Auth: Auth + consent
-- Purpose: load Taboola integration data for the authenticated account.
-- Success: Taboola account info or `204` when no info exists.
+- Purpose: report the authenticated account's Taboola connection status.
+- Success: `{ "connected": true }` or `{ "connected": false }`.
 
 ### `POST /add-meta-info`
 
@@ -117,7 +122,7 @@ Response examples below describe the intended shape. Some legacy controllers ret
 
 - Auth: token
 - Purpose: load Meta integration data for the authenticated account.
-- Success: Meta integration info.
+- Success: `connected` and the names and IDs in `allowed_accounts`.
 
 ### `POST /delete-meta-info`
 

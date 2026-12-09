@@ -1,6 +1,7 @@
 import { HttpRequest, HttpResponse, Controller, AddAccount, Validation } from './signup-controller-protocols'
 import { badRequest, serverError, ok, forbidden } from '../../helpers/http-helper'
 import { EmailInUseError } from '../../errors'
+import { toAccountProfile } from '../../../domain/models/account-profile'
 
 export class SignUpController implements Controller {
   private readonly addAccount: AddAccount
@@ -29,7 +30,7 @@ export class SignUpController implements Controller {
       if (!account) {
         return forbidden(new EmailInUseError())
       }
-      return ok(account)
+      return ok(toAccountProfile(account))
     } catch (error) {
       return serverError(error)
     }

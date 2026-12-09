@@ -4,9 +4,10 @@ import { AccountModel } from '../../../../domain/models/account'
 import { EnrichedAccountModel } from '../../../../domain/models/enriched-account'
 import { insertOne, getOne, updateById, runQuery } from '../mysql-helper'
 import { mapCreatedAccount } from './account-mysql-repository-helper'
-import { Pool, ResultSetHeader } from 'mysql2'
+import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2'
+import { PoolConnection } from 'mysql2/promise'
 import { LoadAccountByEmailRepository } from '../../../../data/protocols/db/account/load-account-by-email-repository'
-import { UpdateAccessTokenForPasswordRepository, UpdateAccessTokenRepository } from '../../../../data/protocols/db/account/update-access-token-repository'
+import { RevokeAccessTokenRepository, UpdateAccessTokenForPasswordRepository } from '../../../../data/protocols/db/account/update-access-token-repository'
 import { LoadAccountByTokenRepository } from '../../../../data/protocols/db/account/load-account-by-token-repository'
 import { ChangePassRepository } from '../../../../data/protocols/db/account/change-pass-repository'
 import { AddTaboolaInfoRepository } from '../../../../data/protocols/db/account/add-taboola-info-repository'
@@ -15,11 +16,17 @@ import { LoadAllAccountsRepository } from '../../../../data/protocols/db/account
 import { LoadEnrichedAccountByIdRepository } from '../../../../data/protocols/db/account/load-enriched-account-by-id-repository'
 import { LoadAccountByIdRepository } from '../../../../data/protocols/db/account/load-account-by-id-repository'
 import { DeleteAccountRepository } from '../../../../data/protocols/db/account/delete-account-repository'
+import { hashSessionToken } from '../../../../utils/session-token'
+import { sealProviderCredential } from '../../../cryptography/provider-credentials'
+import { TaboolaCredentials } from '../../../../domain/models/taboola-account-info'
+import { AllowedMetaAccount, PendingMetaConnection } from '../../../../domain/usecases/integrations/add-meta-info'
+import { SaveMetaConnectionRepository } from '../../../../data/protocols/db/account/save-meta-connection-repository'
+import { ProviderAccountInUseError } from '../../../../presentation/errors'
 
 export class AccountMySqlRepository implements AddAccountRepository, LoadAccountByEmailRepository,
-  UpdateAccessTokenRepository, UpdateAccessTokenForPasswordRepository, LoadAccountByTokenRepository, ChangePassRepository, AddTaboolaInfoRepository,
+  RevokeAccessTokenRepository, UpdateAccessTokenForPasswordRepository, LoadAccountByTokenRepository, ChangePassRepository, AddTaboolaInfoRepository,
   UpdateByIdRepository, LoadAllAccountsRepository, LoadEnrichedAccountByIdRepository, LoadAccountByIdRepository,
-  DeleteAccountRepository {
+  DeleteAccountRepository, SaveMetaConnectionRepository {
   public readonly connectionPool: Pool
 
   constructor (pool: Pool) {
@@ -33,7 +40,7 @@ export class AccountMySqlRepository implements AddAccountRepository, LoadAccount
 
   async changePassword (idUser: number, currentHash: string, newHash: string): Promise<boolean> {
     const [result] = await this.connectionPool.promise().execute<ResultSetHeader>(
-      'UPDATE Users SET password = ?, access_token = NULL WHERE id = ? AND CAST(password AS BINARY) = CAST(? AS BINARY)',
+      'UPDATE Users SET password = ?, access_token = NULL, access_token_expires_at = NULL, meta_pending_oauth = NULL WHERE id = ? AND CAST(password AS BINARY) = CAST(? AS BINARY)',
       [newHash, idUser, currentHash]
     )
     return result.affectedRows === 1
@@ -50,29 +57,125 @@ export class AccountMySqlRepository implements AddAccountRepository, LoadAccount
   }
 
   async updateById(id: number, columnToUpdate: string, value: string): Promise<void> {
+    if (columnToUpdate === 'meta_access_token') {
+      await this.connectionPool.promise().execute(
+        'UPDATE Users SET meta_access_token = ?, meta_pending_oauth = NULL WHERE id = ?',
+        [value ? sealProviderCredential(value, 'meta_access_token', id) : null, id]
+      )
+      return
+    }
     await updateById(this.connectionPool, 'Users', columnToUpdate, id, value)
   }
 
-  async updateAccessToken (id: number, accessToken: string): Promise<void> {
-    await updateById(this.connectionPool, 'Users', 'access_token', id, accessToken)
+  async revokeAccessToken (id: number, accessToken: string): Promise<void> {
+    const tokenHash = hashSessionToken(accessToken)
+    if (!tokenHash) return
+
+    await this.connectionPool.promise().execute(
+      'UPDATE Users SET access_token = NULL, access_token_expires_at = NULL, meta_pending_oauth = NULL WHERE id = ? AND access_token = ?',
+      [id, tokenHash]
+    )
   }
 
   async updateAccessTokenIfPasswordMatches (id: number, accessToken: string, passwordHash: string): Promise<boolean> {
+    const tokenHash = hashSessionToken(accessToken)
+    if (!tokenHash) return false
+
     const [result] = await this.connectionPool.promise().execute<ResultSetHeader>(
-      'UPDATE Users SET access_token = ? WHERE id = ? AND CAST(password AS BINARY) = CAST(? AS BINARY)',
-      [accessToken, id, passwordHash]
+      'UPDATE Users SET access_token = ?, access_token_expires_at = DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 7 DAY), meta_pending_oauth = NULL WHERE id = ? AND CAST(password AS BINARY) = CAST(? AS BINARY)',
+      [tokenHash, id, passwordHash]
     )
     return result.affectedRows === 1
   }
 
   async loadByToken (token: string, role?: string): Promise<AccountModel> {
-    const [account] = await getOne(this.connectionPool, 'Users', 'access_token', token)
+    const tokenHash = hashSessionToken(token)
+    if (!tokenHash) return null
+
+    const [[account]] = await this.connectionPool.promise().execute<RowDataPacket[]>(
+      'SELECT * FROM Users WHERE access_token = ? AND access_token_expires_at > CURRENT_TIMESTAMP LIMIT 1',
+      [tokenHash])
     if (!account || (role && role !== account.user_type)) return null
-    return account
+    return account as AccountModel
   }
 
-  async addTaboolaInfo(id_user: number, encryptedInfo: string): Promise<void> {
-    await updateById(this.connectionPool, 'Users', 'taboola_info', id_user, encryptedInfo)
+  async addTaboolaInfo (idUser: number, credentials: TaboolaCredentials, accessToken: string): Promise<void> {
+    const encryptedInfo = sealProviderCredential(JSON.stringify(credentials), 'taboola_info', idUser)
+    const encryptedToken = sealProviderCredential(accessToken, 'taboola_access_token', idUser)
+    await this.saveProviderConnection(idUser, async connection => {
+      await connection.execute(
+        'INSERT INTO used_taboola_accounts (id_user, taboola_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE taboola_id = taboola_id',
+        [idUser, credentials.accoutId]
+      )
+      const [[binding]] = await connection.execute<RowDataPacket[]>(
+        'SELECT id_user FROM used_taboola_accounts WHERE taboola_id = ? FOR UPDATE', [credentials.accoutId]
+      )
+      if (binding.id_user !== idUser) throw new ProviderAccountInUseError()
+
+      await connection.execute(
+        'UPDATE Users SET taboola_info = ?, taboola_access_token = ? WHERE id = ?',
+        [encryptedInfo, encryptedToken, idUser]
+      )
+    })
+  }
+
+  async saveMetaConnection (idUser: number, accessToken: string, accounts: AllowedMetaAccount[], pending?: PendingMetaConnection): Promise<boolean> {
+    const encrypted = sealProviderCredential(accessToken, 'meta_access_token', idUser)
+    const entries = new Map(accounts.map(account => [account.account_id, account.name]))
+    return this.saveProviderConnection(idUser, async connection => {
+      if (pending) {
+        if (pending.expiresAt <= Date.now()) return false
+        const [result] = await connection.execute<ResultSetHeader>(
+          'UPDATE Users SET meta_access_token = ?, meta_pending_oauth = NULL WHERE id = ? AND access_token = ? AND access_token_expires_at > CURRENT_TIMESTAMP AND CAST(meta_pending_oauth AS BINARY) = CAST(? AS BINARY)',
+          [encrypted, idUser, hashSessionToken(pending.sessionToken), pending.encryptedAuthorization]
+        )
+        if (result.affectedRows !== 1) return false
+      } else {
+        await connection.execute('UPDATE Users SET meta_access_token = ? WHERE id = ?', [encrypted, idUser])
+      }
+
+      await connection.execute('DELETE FROM allowed_meta_account WHERE id_user = ?', [idUser])
+      for (const accountId of [...entries.keys()].sort()) {
+        await connection.execute(
+          'INSERT INTO used_meta_accounts (id_user, meta_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE meta_id = meta_id',
+          [idUser, accountId]
+        )
+        const [[binding]] = await connection.execute<RowDataPacket[]>(
+          'SELECT id_user FROM used_meta_accounts WHERE meta_id = ? FOR UPDATE', [accountId]
+        )
+        if (binding.id_user !== idUser) throw new ProviderAccountInUseError()
+
+        await connection.execute('INSERT INTO allowed_meta_account (id_user, account_id, name) VALUES (?, ?, ?)',
+          [idUser, accountId, entries.get(accountId)])
+      }
+      return true
+    })
+  }
+
+  private async saveProviderConnection<T> (idUser: number, save: (connection: PoolConnection) => Promise<T>): Promise<T> {
+    const connection = await this.connectionPool.promise().getConnection()
+    try {
+      await connection.beginTransaction()
+      const [[account]] = await connection.execute<RowDataPacket[]>('SELECT id FROM Users WHERE id = ? FOR UPDATE', [idUser])
+      if (!account) throw new Error('Account unavailable')
+      const result = await save(connection)
+      await connection.commit()
+      return result
+    } catch (error) {
+      await connection.rollback()
+      throw error
+    } finally {
+      connection.release()
+    }
+  }
+
+  async saveTaboolaAccessToken (idUser: number, accessToken: string, storedConfig: string): Promise<boolean> {
+    const encryptedToken = sealProviderCredential(accessToken, 'taboola_access_token', idUser)
+    const [result] = await this.connectionPool.promise().execute<ResultSetHeader>(
+      'UPDATE Users SET taboola_access_token = ? WHERE id = ? AND CAST(taboola_info AS BINARY) = CAST(? AS BINARY)',
+      [encryptedToken, idUser, storedConfig]
+    )
+    return result.affectedRows === 1
   }
 
   async loadAccounts(): Promise<EnrichedAccountModel[]> {

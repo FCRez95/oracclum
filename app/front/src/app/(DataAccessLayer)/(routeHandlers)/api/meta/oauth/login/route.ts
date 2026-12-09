@@ -1,34 +1,34 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { metaApiVersion, metaOauthRedirectUri } from "@/config/appConfig";
+import { createMetaOauthState, META_OAUTH_STATE_COOKIE, META_OAUTH_STATE_SECONDS } from "@/lib/metaOauth";
+import { SESSION_COOKIE, verifyActiveSession } from "@/lib/session";
+import { getShortLivedSecureCookieOptions } from "@/lib/sessionCookie";
 
-const FB_APP_ID = process.env.FB_APP_ID;
+const SCOPES = ["ads_read", "ads_management", "public_profile"];
 
-const SCOPES = ['ads_read', 'ads_management', 'public_profile'];
+export async function GET(request: NextRequest) {
+  const session = await verifyActiveSession(request.cookies.get(SESSION_COOKIE)?.value);
+  if (!session || session.demoMode || !session.contract.contract_signed) {
+    return NextResponse.json({ error: "Sessão inválida para conectar o Meta." }, { status: 403 });
+  }
 
-export async function GET() {
+  const clientId = process.env.FB_APP_ID;
+  if (!clientId) return NextResponse.json({ error: "Integração Meta indisponível." }, { status: 503 });
+
   try {
-    if (!FB_APP_ID) {
-      return NextResponse.json(
-        { error: "FB_APP_ID not configured" },
-        { status: 500 }
-      );
-    }
-
-    const authParams = new URLSearchParams({
-      client_id: FB_APP_ID,
+    const state = createMetaOauthState(session.accessToken);
+    const params = new URLSearchParams({
+      client_id: clientId,
       redirect_uri: metaOauthRedirectUri,
-      scope: SCOPES.join(','),
-      response_type: 'code',
+      scope: SCOPES.join(","),
+      response_type: "code",
+      state,
     });
-
-    const authUrl = `https://www.facebook.com/${metaApiVersion}/dialog/oauth?${authParams.toString()}`;
-
-    return NextResponse.json({ authUrl }, { status: 200 });
-  } catch (error) {
-    console.error("[Meta OAuth Login] Error:", error);
-    return NextResponse.json(
-      { error: "Failed to generate authorization URL" },
-      { status: 500 }
-    );
+    const authUrl = "https://www.facebook.com/" + metaApiVersion + "/dialog/oauth?" + params;
+    const response = NextResponse.json({ authUrl }, { headers: { "Cache-Control": "no-store" } });
+    response.cookies.set(META_OAUTH_STATE_COOKIE, state, getShortLivedSecureCookieOptions(META_OAUTH_STATE_SECONDS));
+    return response;
+  } catch {
+    return NextResponse.json({ error: "Não foi possível iniciar a conexão com o Meta." }, { status: 503 });
   }
 }

@@ -7,8 +7,9 @@ import setUpRoutes from '../config/routes'
 import setUpMiddlewares from '../config/middlewares'
 import env from '../config/env'
 import mysql from 'mysql2'
-import { deleteById, getOne, insertOne, updateById } from '../../infra/db/mysql/mysql-helper'
-import { sign } from 'jsonwebtoken'
+import { deleteById, getOne, insertOne } from '../../infra/db/mysql/mysql-helper'
+import { issueSessionToken } from '../../utils/session-token'
+import { AccountMySqlRepository } from '../../infra/db/mysql/account/account-mysql-repository'
 
 describe('Campaign Routes', () => {
   afterAll(() => {
@@ -30,8 +31,8 @@ describe('Campaign Routes', () => {
         user_type: 'cli',
       })
       const id = result.insertId
-      const accessToken = sign({ id }, env.jwtSecret)
-      await updateById(testConnection, 'Users', 'access_token', id, accessToken)
+      const accessToken = issueSessionToken()
+      await new AccountMySqlRepository(testConnection).updateAccessTokenIfPasswordMatches(id, accessToken, 'valid5_password')
 
       await request(app1)
         .post('/api/add-campaign')
@@ -55,8 +56,8 @@ describe('Campaign Routes', () => {
         user_type: 'any_role'
       })
       const id = user.insertId
-      const accessToken = sign({ id }, env.jwtSecret)
-      await updateById(testConnection, 'Users', 'access_token', id, accessToken)
+      const accessToken = issueSessionToken()
+      await new AccountMySqlRepository(testConnection).updateAccessTokenIfPasswordMatches(id, accessToken, 'any_password')
 
       const campaign = await insertOne(testConnection, 'campaigns', {
         name: 'any_name',
@@ -100,8 +101,8 @@ describe('Campaign Routes', () => {
         user_type: 'trial'
       })
       editorIds.push(id)
-      const accessToken = sign({ id }, env.jwtSecret)
-      await updateById(testConnection, 'Users', 'access_token', id, accessToken)
+      const accessToken = issueSessionToken()
+      await new AccountMySqlRepository(testConnection).updateAccessTokenIfPasswordMatches(id, accessToken, 'fixture_password')
       await insertOne(testConnection, 'user_consents', { id_user: id, contract_signed: 1 })
       return { id, accessToken }
     }

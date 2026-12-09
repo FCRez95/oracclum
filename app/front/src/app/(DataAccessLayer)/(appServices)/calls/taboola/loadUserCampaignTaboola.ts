@@ -1,29 +1,17 @@
-import { InternalURL } from "@/utils/apiRouter";
+import { internalApiUrl } from "@/utils/apiRouter";
 
-export const loadUserCampaignTaboola = async (
-  accountId: string,
+export async function loadUserCampaignTaboola(
   campaignId: string,
   cookiesHeader: string,
-  access_token: string,
   subAccount?: string | null
-) => {
-  try {
-    const url = `${InternalURL}/taboola/getTaboolaCampaignData?accountId=${accountId}&campaignId=${campaignId}&subAccount=${subAccount}`;
-    const response = await fetch(url, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Cookie: cookiesHeader,
-        Authorization: `Bearer ${access_token}`,
-      },
-    });
+) {
+  const search = new URLSearchParams({ campaignId });
+  if (subAccount) search.set("subAccount", subAccount);
 
-    if (!response.ok) {
-      throw new Error("Erro ao buscar dados da campanha Taboola: " + response.status);
-    }
-
-    return await response.json();
-  } catch (error) {
-    throw error;
-  }
-};
+  const response = await fetch(internalApiUrl("/taboola/getTaboolaCampaignData?" + search.toString()), {
+    method: "GET",
+    headers: { "Content-Type": "application/json", Cookie: cookiesHeader },
+  });
+  if (!response.ok) throw new Error("Taboola campaign request failed with status " + response.status);
+  return response.json();
+}

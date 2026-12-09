@@ -1,3 +1,4 @@
+import { readProviderToken } from "../../cryptography/provider-credentials";
 import { Decrypter } from "../../../data/protocols/criptography/decrypter";
 import { ExternalData, GetCampaingExtInfo, ExternalInfo, GetMetaAdSetInfo, MetaAdSetInfo, GetMetaExternalData, MetaCampaignInput, GetMetaAdsInfo, GetMetaAdInfo, MetaAdInfo } from "../../../data/protocols/external-apis/external-info";
 import { AccountMySqlRepository } from "../../db/mysql/account/account-mysql-repository";
@@ -45,9 +46,7 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const idsString = externalIds.map(item => `"${item}"`);
 
     try {
-      const response = await fetch(
-        `${url}?fields=${fields}&access_token=${accessToken}&filtering=[{"field":"campaign.id","operator":"IN","value":[${idsString}]}]&${dateParam}&level=campaign`
-      );
+      const response = await fetch(`${url}?fields=${fields}&filtering=[{"field":"campaign.id","operator":"IN","value":[${idsString}]}]&${dateParam}&level=campaign`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
       const data = json.data || [];
 
@@ -76,7 +75,7 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.meta_access_token) return [];
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const dateParam = this.buildDateRangeParam(days);
 
     // Group campaigns by account_id
@@ -101,7 +100,7 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.meta_access_token) return [];
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const dateParam = this.buildDateRangeParamFromRange(dateRange);
 
     const grouped = new Map<string, string[]>();
@@ -125,7 +124,7 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
       return { external_id, expenses: 0, clicks: 0, vcpm: 0, vctr: 0, cpc: 0 };
     }
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     // For single campaign info we need account_id — use first allowed account or fallback
     // This method is used in campaign detail views where sub_account isn't passed
     // For now we query without act_ prefix using the campaign ID directly
@@ -134,7 +133,7 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const dateParam = this.buildDateRangeParam(days);
 
     try {
-      const response = await fetch(`${url}?fields=${fields}&access_token=${accessToken}&${dateParam}`);
+      const response = await fetch(`${url}?fields=${fields}&${dateParam}`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
       const campaignData = json.data?.[0];
       
@@ -161,13 +160,13 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
       return { external_id, expenses: 0, clicks: 0, vcpm: 0, vctr: 0, cpc: 0 };
     }
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const url = `https://graph.facebook.com/v21.0/${external_id}/insights`;
     const fields = 'campaign_id,spend,clicks,impressions,cpc,ctr';
     const dateParam = this.buildDateRangeParamFromRange(dateRange);
 
     try {
-      const response = await fetch(`${url}?fields=${fields}&access_token=${accessToken}&${dateParam}`);
+      const response = await fetch(`${url}?fields=${fields}&${dateParam}`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
       const campaignData = json.data?.[0];
 
@@ -192,13 +191,13 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.meta_access_token) return [];
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const url = `https://graph.facebook.com/v21.0/${id_campaign_meta}/insights`;
     const fields = 'adset_id,adset_name,spend,clicks,impressions,cpc,ctr,cpm';
     const dateParam = this.buildDateRangeParam(days);
 
     try {
-      const response = await fetch(`${url}?fields=${fields}&access_token=${accessToken}&${dateParam}&level=adset`);
+      const response = await fetch(`${url}?fields=${fields}&${dateParam}&level=adset`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
 
       if (!json.data) return [];
@@ -221,13 +220,13 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.meta_access_token) return [];
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const url = `https://graph.facebook.com/v21.0/${id_campaign_meta}/insights`;
     const fields = 'adset_id,adset_name,spend,clicks,impressions,cpc,ctr,cpm';
     const dateParam = this.buildDateRangeParamFromRange(dateRange);
 
     try {
-      const response = await fetch(`${url}?fields=${fields}&access_token=${accessToken}&${dateParam}&level=adset`);
+      const response = await fetch(`${url}?fields=${fields}&${dateParam}&level=adset`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
 
       if (!json.data) return [];
@@ -250,13 +249,13 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.meta_access_token) return [];
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const url = `https://graph.facebook.com/v21.0/${id_campaign_meta}/insights`;
     const fields = 'ad_id,ad_name,spend,clicks,impressions,cpc,ctr,cpm';
     const dateParam = this.buildDateRangeParam(days);
 
     try {
-      const response = await fetch(`${url}?fields=${fields}&access_token=${accessToken}&${dateParam}&level=ad`);
+      const response = await fetch(`${url}?fields=${fields}&${dateParam}&level=ad`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
 
       if (!json.data) return [];
@@ -279,13 +278,13 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.meta_access_token) return [];
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const url = `https://graph.facebook.com/v21.0/${id_campaign_meta}/insights`;
     const fields = 'ad_id,ad_name,spend,clicks,impressions,cpc,ctr,cpm';
     const dateParam = this.buildDateRangeParamFromRange(dateRange);
 
     try {
-      const response = await fetch(`${url}?fields=${fields}&access_token=${accessToken}&${dateParam}&level=ad`);
+      const response = await fetch(`${url}?fields=${fields}&${dateParam}&level=ad`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
 
       if (!json.data) return [];
@@ -312,13 +311,13 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.meta_access_token) return this.defaultMetaAdInfo(id_ad_meta);
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const url = `https://graph.facebook.com/v21.0/${id_ad_meta}/insights`;
     const fields = 'ad_id,ad_name,spend,clicks,impressions,cpc,ctr,cpm';
     const dateParam = this.buildDateRangeParam(days);
 
     try {
-      const response = await fetch(`${url}?fields=${fields}&access_token=${accessToken}&${dateParam}`);
+      const response = await fetch(`${url}?fields=${fields}&${dateParam}`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
       const item = json.data?.[0];
 
@@ -342,13 +341,13 @@ export class MetaRepository implements GetMetaExternalData, GetCampaingExtInfo, 
     const user = await this.accountMySqlRepository.loadById(id_user);
     if (!user.meta_access_token) return this.defaultMetaAdInfo(id_ad_meta);
 
-    const accessToken = user.meta_access_token;
+    const accessToken = readProviderToken(user.meta_access_token, "meta_access_token", user.id);
     const url = `https://graph.facebook.com/v21.0/${id_ad_meta}/insights`;
     const fields = 'ad_id,ad_name,spend,clicks,impressions,cpc,ctr,cpm';
     const dateParam = this.buildDateRangeParamFromRange(dateRange);
 
     try {
-      const response = await fetch(`${url}?fields=${fields}&access_token=${accessToken}&${dateParam}`);
+      const response = await fetch(`${url}?fields=${fields}&${dateParam}`, { headers: { Authorization: "Bearer " + accessToken }, redirect: "error" });
       const json = await response.json();
       const item = json.data?.[0];
 

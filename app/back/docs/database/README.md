@@ -41,6 +41,13 @@ DB_NAME=oracclum_portfolio
 
 Use the matching `DB_DEV_*` or `DB_TEST_*` variables when running the development app or the legacy MySQL-backed Jest config.
 
+## Credential and session rollout
+
+1. Provision a dedicated `PROVIDER_CREDENTIALS_KEY` for the backend and a separate `INTERNAL_INTEGRATIONS_SECRET` shared by the backend and the Next.js server. Generate independent values using `openssl rand -base64 32` and save them in the deployment secret store. Preserve the existing `JWT_SECRET` for decoding legacy Taboola records.
+2. Stop the previous application versions for the cutover. With the backend's `DB_*` variables pointed at the target database, run `npm run build` and then `npm run migrate:credentials` from the backend directory. The migration adds session fields, encrypts stored Taboola and Meta credentials and Meta Pixel tokens, and clears legacy session tokens. A retry verifies already encrypted records with the configured key and resumes with the remaining records.
+3. Start the updated backend and frontend together. Users sign in again to receive an opaque session ID. The previous applications expect the old token and credential formats.
+4. Rotate affected Taboola client credentials, Meta access tokens, and Meta Pixel tokens through the providers and update the connections. Provider-side rotation invalidates previously disclosed copies.
+
 ## Schema Files
 
 - [schema.sql](./schema.sql) creates the tables, relationships, uniqueness rules, and indexes the backend expects.
@@ -54,8 +61,9 @@ Stores app accounts and provider connection data used by the account, auth, Tabo
 Important columns:
 
 - `email` is unique and used for login lookup.
-- `access_token` stores the current backend session token lookup value.
-- `taboola_info`, `taboola_access_token`, and `meta_access_token` hold encrypted or provider-specific integration payloads.
+- `access_token` stores the SHA-256 digest of the active session ID. `access_token_expires_at` limits its lifetime.
+- `taboola_info`, `taboola_access_token`, and `meta_access_token` hold encrypted provider credentials.
+- `meta_pending_oauth` holds an encrypted, short-lived Meta authorization during account selection.
 - `allow_clicks` defaults to `1` for newly created accounts and is used by account administration screens.
 
 The table name is intentionally `Users` with a capital `U` because that is how the repository queries it. Case-sensitive MySQL filesystems require this exact name.

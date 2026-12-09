@@ -1,6 +1,5 @@
-import { AddAccountModel } from '../../../../domain/usecases/account/add-account'
-import { AccountModel } from '../../../../domain/models/account'
+import { TaboolaCredentials } from '../../../../domain/models/taboola-account-info'
 
 export interface AddTaboolaInfoRepository {
-  addTaboolaInfo (id_user: number, encryptedInfo: string): Promise<void>
+  addTaboolaInfo (idUser: number, credentials: TaboolaCredentials, accessToken: string): Promise<void>
 }

@@ -3,12 +3,6 @@ import { verifySession } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { ExternalURL } from "@/utils/apiRouter";
 
-interface SessionPayload {
-    userData?: {
-        access_token?: string;
-    };
-}
-
 export async function POST(req: Request) {
     const cookieStore = await cookies();
     const session = cookieStore.get("session")?.value;
@@ -17,9 +11,9 @@ export async function POST(req: Request) {
         return NextResponse.json({ message: "Sessão ausente" }, { status: 401 });
     }
 
-    const payload = (await verifySession(session)) as SessionPayload | null;
+    const payload = await verifySession(session);
 
-    if (!payload?.userData?.access_token) {
+    if (!payload?.accessToken) {
         return NextResponse.json(
             { message: "User access token not found in session" },
             { status: 400 }
@@ -35,7 +29,7 @@ export async function POST(req: Request) {
         );
     }
 
-    const access_token = payload.userData.access_token;
+    const access_token = payload.accessToken;
 
     try {
         const response = await fetch(`${ExternalURL}/delete-campaign`, {

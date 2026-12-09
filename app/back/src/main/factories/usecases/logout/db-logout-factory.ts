@@ -4,8 +4,5 @@ import { Pool } from 'mysql2'
 import { Logout } from '../../../../domain/usecases/account/logout'
 
 export const makeDbLogout = (pool: Pool): Logout => {
-  const loadAccountByTokenRepository = new AccountMySqlRepository(pool)
-  const updateAccessTokenRepository = new AccountMySqlRepository(pool)
-
-  return new DbLogout(loadAccountByTokenRepository, updateAccessTokenRepository)
+  return new DbLogout(new AccountMySqlRepository(pool))
 }

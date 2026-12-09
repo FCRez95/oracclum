@@ -329,7 +329,7 @@ export const CreateCampaignModal = ({
   const [metaAdAccounts, setMetaAdAccounts] = useState<TaboolaSubaccountModel[]>([]);
   const [metaCheckLoading, setMetaCheckLoading] = useState(false);
   const [metaError, setMetaError] = useState<string | null>(null);
-  const [metaToken, setMetaToken] = useState<string | null>(null);
+  const [metaConnected, setMetaConnected] = useState(false);
   const [externalCampaigns, setExternalCampaigns] = useState<ExternalCampaignModel[]>([]);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
 
@@ -383,10 +383,10 @@ export const CreateCampaignModal = ({
         console.error("Failed to load Taboola campaigns for sub_account");
       }
       setLoadingCampaigns(false);
-    } else if (provider === "meta" && metaToken && value) {
+    } else if (provider === "meta" && metaConnected && value) {
       setLoadingCampaigns(true);
       try {
-        const result = await fetchMetaCampaigns(metaToken, value);
+        const result = await fetchMetaCampaigns(value);
         if (result.success && result.campaigns) {
           setExternalCampaigns(result.campaigns.map((c) => ({ id: c.id, name: c.name })));
         }
@@ -540,7 +540,7 @@ export const CreateCampaignModal = ({
               setMetaCheckLoading(true);
               try {
                 const result = await getMetaData();
-                if (result.success && result.metaData?.metaAdsToken) {
+                if (result.success && result.metaData?.connected) {
                   const accounts = (result.metaData.allowedAccounts || []).map(
                     (acc: { account_id: string; name: string }) => ({
                       id: acc.account_id,
@@ -549,7 +549,7 @@ export const CreateCampaignModal = ({
                     })
                   );
                   setMetaAdAccounts(accounts);
-                  setMetaToken(result.metaData.metaAdsToken);
+                  setMetaConnected(true);
                   setProvider("meta");
                 } else {
                   setMetaError(

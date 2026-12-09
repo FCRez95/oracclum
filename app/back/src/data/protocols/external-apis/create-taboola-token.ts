@@ -1,3 +1,5 @@
+import { TaboolaCredentials } from '../../../domain/models/taboola-account-info'
+
 export interface CreateTbToken {
-  createAccessToken (id_user: number, decryptedTaboola: any): Promise<string>
+  requestAccessToken (credentials: TaboolaCredentials): Promise<string>
 }

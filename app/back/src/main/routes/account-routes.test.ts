@@ -7,8 +7,9 @@ import setUpMiddlewares from '../config/middlewares'
 import env from '../config/env'
 import mysql from 'mysql2'
 import bcrypt from 'bcrypt'
-import { insertOne, updateById } from '../../infra/db/mysql/mysql-helper'
-import { sign } from 'jsonwebtoken'
+import { insertOne } from '../../infra/db/mysql/mysql-helper'
+import { issueSessionToken } from '../../utils/session-token'
+import { AccountMySqlRepository } from '../../infra/db/mysql/account/account-mysql-repository'
 
 describe('Account Routes', () => {
   afterAll(() => {
@@ -74,8 +75,8 @@ describe('Account Routes', () => {
         user_type: 'cli',
       })
       const id = result.insertId
-      const accessToken = sign({ id }, env.jwtSecret)
-      const data = await updateById(testConnection, 'Users', 'access_token', id, accessToken)
+      const accessToken = issueSessionToken()
+      await new AccountMySqlRepository(testConnection).updateAccessTokenIfPasswordMatches(id, accessToken, 'valid5_password')
       await request(app1)
         .post('/api/logout')
         .set('x-access-token', accessToken)
@@ -136,8 +137,8 @@ describe('Account Routes', () => {
         user_type: 'cli',
       })
       const id = result.insertId
-      const accessToken = sign({ id }, env.jwtSecret)
-      await updateById(testConnection, 'Users', 'access_token', id, accessToken)
+      const accessToken = issueSessionToken()
+      await new AccountMySqlRepository(testConnection).updateAccessTokenIfPasswordMatches(id, accessToken, 'valid5_password')
 
       await request(app1)
         .post('/api/add-taboola-info')

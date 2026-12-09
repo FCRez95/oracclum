@@ -1,74 +1,16 @@
-/* eslint-disable no-undef */
 import { LoadTaboolaAccountInfoController } from './load-taboola-account-info-controller'
-import { ok, serverError, noContent } from '../../helpers/http-helper'
-import { HttpRequest } from '../../protocols'
-import { TaboolaAccountInfoModel } from '../../../domain/models/taboola-account-info'
-import { LoadTaboolaAccountInfo } from '../../../domain/usecases/account/load-taboola-account-info'
-
-const makeFakeRequest = (): HttpRequest => ({
-  headers: {
-    'x-access-token': 'any_token'
-  }
-})
-
-const makeFakeTaboolaInfo = (): TaboolaAccountInfoModel => ({
-  account_id: 'any_account',
-  client_id: 'any_client',
-  client_secret: 'any_secret',
-  access_token: 'any_token'
-})
-
-const makeLoadTaboolaAccountInfo = (): LoadTaboolaAccountInfo => {
-    class LoadTaboolaAccountInfoStub implements LoadTaboolaAccountInfo {
-      async loadInfo (accessToken: string): Promise<TaboolaAccountInfoModel> {
-        return new Promise(resolve => resolve(makeFakeTaboolaInfo()))
-      }
-    }
-  
-    return new LoadTaboolaAccountInfoStub()
-}
-
-interface SutTypes {
-  sut: LoadTaboolaAccountInfoController
-  loadTaboolaAccountInfoStub: LoadTaboolaAccountInfo
-}
-
-const makeSut = (role?:string): SutTypes => {
-  const loadTaboolaAccountInfoStub = makeLoadTaboolaAccountInfo()
-  const sut = new LoadTaboolaAccountInfoController(loadTaboolaAccountInfoStub)
-  return {
-    sut,
-    loadTaboolaAccountInfoStub
-  }
-}
 
 describe('LoadTaboolaAccountInfoController', () => {
-  test('Should return 204 if LoadTaboolaAccountInfo returns null', async () => {
-    const { sut, loadTaboolaAccountInfoStub } = makeSut()
-    jest.spyOn(loadTaboolaAccountInfoStub, 'loadInfo').mockReturnValueOnce(new Promise((resolve, reject) => resolve(null)))
-    const httpResponse = await sut.handle(makeFakeRequest())
-    expect(httpResponse).toEqual(noContent())
+  test.each([true, false])('returns the connection status for the authenticated account', async connected => {
+    const loadInfo = jest.fn().mockResolvedValue({ connected })
+    const controller = new LoadTaboolaAccountInfoController({ loadInfo })
+    await expect(controller.handle({ body: { idUser: 7 } })).resolves.toEqual({ statusCode: 200, body: { connected } })
+    expect(loadInfo).toHaveBeenCalledWith(7)
   })
 
-  test('Should return 200 if LoadAccountByToken returns an account', async () => {
-    const { sut } = makeSut()
-    const httpResponse = await sut.handle(makeFakeRequest())
-    expect(httpResponse).toEqual(ok(makeFakeTaboolaInfo()))
-  })
-
-  test('Should return 500 if LoadAccountByToken throws', async () => {
-    const { sut, loadTaboolaAccountInfoStub } = makeSut()
-    jest.spyOn(loadTaboolaAccountInfoStub, 'loadInfo').mockReturnValueOnce(new Promise((resolve, reject) => reject(new Error())))
-    const httpResponse = await sut.handle(makeFakeRequest())
-    expect(httpResponse).toEqual(serverError(new Error()))
-  })
-
-  test('Should return 504 if taboola takes to long to answer', async () => {
-    const { sut, loadTaboolaAccountInfoStub } = makeSut()
-    jest.spyOn(loadTaboolaAccountInfoStub, 'loadInfo').mockImplementation(() => {
-      return new Promise((_, reject) => reject(new Error('Taboola timeout')))
-    })
-    const httpResponse = await sut.handle(makeFakeRequest())
-    expect(httpResponse.statusCode).toBe(504)
+  test('handles a failed lookup', async () => {
+    const loadInfo = jest.fn().mockRejectedValue(new Error('Lookup failed'))
+    const controller = new LoadTaboolaAccountInfoController({ loadInfo })
+    expect((await controller.handle({ body: { idUser: 7 } })).statusCode).toBe(500)
   })
 })
